@@ -161,13 +161,14 @@
       border-color: var(--success);
     }
 
+    /* Anchored near the top so the card doesn't jump vertically */
     main {
       flex: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding: 18px 14px 36px;
+      justify-content: flex-start;
+      padding: 20px 14px 40px;
       cursor: default;
     }
 
@@ -213,6 +214,7 @@
       column-gap: var(--word-gap);
       margin-bottom: 18px;
       line-height: 1.25;
+      min-height: 2.8rem;
     }
 
     .word-group {
@@ -233,7 +235,7 @@
     .word-chars {
       display: inline-flex;
       align-items: flex-end;
-      gap: 0; /* Keep characters of the same word right next to each other */
+      gap: 0;
     }
 
     .char-box {
@@ -322,13 +324,17 @@
     .t4 { color: var(--tone-4); }
     .t5 { color: var(--tone-5); }
 
-    /* Recall input */
+    /* Persistent recall input so keyboard never bounces */
     .recall-input-wrap {
       margin-top: 14px;
-      display: flex;
+      display: none;
       flex-direction: column;
       align-items: center;
       gap: 10px;
+    }
+
+    .recall-input-wrap.visible {
+      display: flex;
     }
 
     #recallInput {
@@ -459,6 +465,20 @@
       </div>
 
       <div id="contentArea"></div>
+
+      <!-- Kept permanently in DOM so mobile keyboard never closes/reopens between characters -->
+      <div class="recall-input-wrap" id="recallWrap">
+        <input
+          id="recallInput"
+          type="text"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          enterkeyhint="done"
+          placeholder="Type initial..."
+        />
+        <div class="hint">Enter 1st letter of pinyin (or 2 letters for zh, ch, sh)</div>
+      </div>
     </div>
   </main>
 
@@ -536,7 +556,7 @@
     let sentences = loadSentences();
     let currentIndex = 0;
     let mode = "preview"; // preview | recall | mistake | complete
-    let progress = 0; // index into active (non-break) tokens
+    let progress = 0;
     let mistakeIndex = -1;
     let activeWordId = null;
 
@@ -544,6 +564,8 @@
     const elModeBadge = document.getElementById("modeBadge");
     const elPeekBtn = document.getElementById("peekBtn");
     const elContent = document.getElementById("contentArea");
+    const elRecallWrap = document.getElementById("recallWrap");
+    const elRecallInput = document.getElementById("recallInput");
     const elMain = document.getElementById("appMain");
 
     // Size selector
@@ -718,11 +740,69 @@
       return wrap;
     }
 
+    function renderRecallSlots() {
+      const sentence = sentences[currentIndex];
+      elContent.innerHTML = "";
+
+      const flow = document.createElement("div");
+      flow.className = "sentence-flow";
+      const groups = groupTokensForDisplay(sentence.tokens || []);
+      let activeCounter = 0;
+
+      groups.forEach(group => {
+        if (group.isBreak) {
+          const p = document.createElement("span");
+          p.className = "punct-break";
+          p.textContent = group.char;
+          flow.appendChild(p);
+          return;
+        }
+
+        const wg = document.createElement("div");
+        wg.className = "word-group";
+        const charsWrap = document.createElement("div");
+        charsWrap.className = "word-chars";
+
+        group.tokens.forEach(tok => {
+          if (activeCounter < progress) {
+            const cb = document.createElement("div");
+            cb.className = "char-box";
+            const hz = document.createElement("span");
+            hz.className = `hanzi t${tok.tone || 5}`;
+            hz.textContent = tok.char;
+            cb.appendChild(hz);
+            charsWrap.appendChild(cb);
+          } else {
+            const slot = document.createElement("span");
+            slot.className = "slot-placeholder" + (activeCounter === progress ? " active" : "");
+            charsWrap.appendChild(slot);
+          }
+          activeCounter++;
+        });
+
+        wg.appendChild(charsWrap);
+        flow.appendChild(wg);
+      });
+
+      elContent.appendChild(flow);
+    }
+
     function render() {
       const sentence = sentences[currentIndex];
       elCounter.textContent = `${currentIndex + 1} / ${sentences.length}`;
-      elContent.innerHTML = "";
       elModeBadge.className = `badge ${mode}`;
+
+      if (mode === "recall") {
+        elModeBadge.textContent = "Recall";
+        elPeekBtn.style.display = "inline-block";
+        elRecallWrap.classList.add("visible");
+        renderRecallSlots();
+        return;
+      }
+
+      elRecallWrap.classList.remove("visible");
+      elRecallInput.value = "";
+      elContent.innerHTML = "";
 
       if (mode === "preview") {
         elModeBadge.textContent = "Preview";
@@ -740,97 +820,6 @@
         });
         actions.appendChild(startBtn);
         elContent.appendChild(actions);
-        return;
-      }
-
-      if (mode === "recall") {
-        elModeBadge.textContent = "Recall";
-        elPeekBtn.style.display = "inline-block";
-
-        const flow = document.createElement("div");
-        flow.className = "sentence-flow";
-        const groups = groupTokensForDisplay(sentence.tokens || []);
-        let activeCounter = 0;
-
-        groups.forEach(group => {
-          if (group.isBreak) {
-            const p = document.createElement("span");
-            p.className = "punct-break";
-            p.textContent = group.char;
-            flow.appendChild(p);
-            return;
-          }
-
-          const wg = document.createElement("div");
-          wg.className = "word-group";
-          const charsWrap = document.createElement("div");
-          charsWrap.className = "word-chars";
-
-          group.tokens.forEach(tok => {
-            if (activeCounter < progress) {
-              const cb = document.createElement("div");
-              cb.className = "char-box";
-              const hz = document.createElement("span");
-              hz.className = `hanzi t${tok.tone || 5}`;
-              hz.textContent = tok.char;
-              cb.appendChild(hz);
-              charsWrap.appendChild(cb);
-            } else {
-              const slot = document.createElement("span");
-              slot.className = "slot-placeholder" + (activeCounter === progress ? " active" : "");
-              charsWrap.appendChild(slot);
-            }
-            activeCounter++;
-          });
-
-          wg.appendChild(charsWrap);
-          flow.appendChild(wg);
-        });
-
-        elContent.appendChild(flow);
-
-        const wrap = document.createElement("div");
-        wrap.className = "recall-input-wrap";
-        const input = document.createElement("input");
-        input.id = "recallInput";
-        input.type = "text";
-        input.autocomplete = "off";
-        input.autocapitalize = "none";
-        input.spellcheck = false;
-        input.placeholder = "Type initial...";
-
-        const activeTok = getActiveTokens(sentence)[progress];
-        const expected = getExpectedInitial(activeTok.pinyin);
-
-        input.addEventListener("input", () => {
-          const val = input.value.trim().toLowerCase().replace(/[^a-z]/g, "");
-          if (!val) return;
-          if (val.length < expected.length) {
-            if (!expected.startsWith(val)) {
-              triggerMistake(progress);
-            }
-            return;
-          }
-          if (val === expected) {
-            progress++;
-            if (progress >= getActiveTokens(sentence).length) {
-              mode = "complete";
-            }
-            render();
-          } else {
-            triggerMistake(progress);
-          }
-        });
-
-        const hint = document.createElement("div");
-        hint.className = "hint";
-        hint.textContent = "Enter 1st letter of pinyin (or 2 letters for zh, ch, sh)";
-
-        wrap.appendChild(input);
-        wrap.appendChild(hint);
-        elContent.appendChild(wrap);
-
-        setTimeout(() => input.focus(), 10);
         return;
       }
 
@@ -879,17 +868,55 @@
       }
     }
 
+    // Single persistent input listener — never destroys/recreates the input
+    elRecallInput.addEventListener("input", () => {
+      if (mode !== "recall") return;
+      const sentence = sentences[currentIndex];
+      const activeTokens = getActiveTokens(sentence);
+      const activeTok = activeTokens[progress];
+      if (!activeTok) return;
+
+      const expected = getExpectedInitial(activeTok.pinyin);
+      const val = elRecallInput.value.trim().toLowerCase().replace(/[^a-z]/g, "");
+      if (!val) return;
+
+      if (val.length < expected.length) {
+        if (!expected.startsWith(val)) {
+          triggerMistake(progress);
+        }
+        return;
+      }
+
+      if (val === expected) {
+        elRecallInput.value = "";
+        progress++;
+        if (progress >= activeTokens.length) {
+          mode = "complete";
+          elRecallInput.blur();
+          render();
+        } else {
+          renderRecallSlots(); // Updates only the slots; input stays focused!
+        }
+      } else {
+        triggerMistake(progress);
+      }
+    });
+
     function startRecall() {
       mode = "recall";
       progress = 0;
       mistakeIndex = -1;
       activeWordId = null;
+      elRecallInput.value = "";
       render();
+      elRecallInput.focus();
     }
 
     function triggerMistake(idx) {
       mistakeIndex = idx;
       mode = "mistake";
+      elRecallInput.value = "";
+      elRecallInput.blur();
       render();
     }
 
@@ -913,6 +940,7 @@
     elPeekBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       mode = "preview";
+      elRecallInput.blur();
       render();
     });
 
