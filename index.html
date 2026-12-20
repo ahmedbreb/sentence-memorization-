@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -174,9 +175,15 @@
       <!-- Status / Mode Header -->
       <div class="flex flex-wrap items-center justify-between gap-2 mb-6">
         <span id="statusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-          Recall Mode
+          Preview Mode
         </span>
-        <span id="progressText" class="text-xs font-medium text-[#9aa0a6]">0 / 0 chars</span>
+        <div class="flex items-center gap-2">
+          <button id="btnShowSentence" type="button"
+            class="hidden px-2.5 py-1 rounded-lg bg-[#252a34] hover:bg-[#2f3542] active:scale-95 transition text-xs font-medium text-[#e8eaed] border border-white/10">
+            Show Sentence
+          </button>
+          <span id="progressText" class="text-xs font-medium text-[#9aa0a6]">0 / 0 chars</span>
+        </div>
       </div>
 
       <!-- Clause-Separated Sentence Display -->
@@ -184,9 +191,18 @@
         <!-- Dynamically populated clauses and character slots -->
       </div>
 
-      <!-- English Translation (Visible during Mistake or Completion) -->
+      <!-- English Translation (Visible during Preview, Mistake, or Completion) -->
       <div id="englishBox" class="hidden mt-6 pt-5 border-t border-white/5 text-center">
         <p id="englishText" class="text-base sm:text-lg text-[#e8eaed]/90 font-medium leading-relaxed"></p>
+      </div>
+
+      <!-- Preview Actions -->
+      <div id="previewActions" class="hidden mt-7 flex flex-col items-center justify-center gap-2.5">
+        <button id="btnStartRecall" type="button"
+          class="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-95 transition font-semibold text-white shadow-lg shadow-blue-900/30 text-base">
+          Start Recall
+        </button>
+        <p class="text-xs text-[#9aa0a6]">Study the sentence, then tap Start Recall (or press Enter / Space)</p>
       </div>
 
       <!-- Mistake Hint Banner -->
@@ -424,7 +440,7 @@
     let toneColorsOn = true;
 
     // Practice State
-    let mode = 'practice'; // 'practice' | 'mistake' | 'complete'
+    let mode = 'preview'; // 'preview' | 'practice' | 'mistake' | 'complete'
     let activeTokenIndex = 0; // Index inside sentence.tokens (always skips isBreak)
     let mistakeTokenIndex = -1;
     let typedBuffer = '';
@@ -440,10 +456,13 @@
     const elBtnImportOpen = document.getElementById('btnImportOpen');
 
     const elStatusBadge = document.getElementById('statusBadge');
+    const elBtnShowSentence = document.getElementById('btnShowSentence');
     const elProgressText = document.getElementById('progressText');
     const elSentenceContainer = document.getElementById('sentenceContainer');
     const elEnglishBox = document.getElementById('englishBox');
     const elEnglishText = document.getElementById('englishText');
+    const elPreviewActions = document.getElementById('previewActions');
+    const elBtnStartRecall = document.getElementById('btnStartRecall');
     const elMistakeBanner = document.getElementById('mistakeBanner');
     const elMistakeCharInfo = document.getElementById('mistakeCharInfo');
     const elCompleteActions = document.getElementById('completeActions');
@@ -565,10 +584,10 @@
       let revealedCount = 0;
       for (let i = 0; i < tokens.length; i++) {
         if (!tokens[i].isBreak && tokens[i].pinyin) {
-          if (mode === 'complete' || i < activeTokenIndex) revealedCount++;
+          if (mode === 'complete' || (mode === 'practice' && i < activeTokenIndex)) revealedCount++;
         }
       }
-      elProgressText.textContent = `${revealedCount} / ${practiceTokens.length} chars`;
+      elProgressText.textContent = mode === 'preview' ? `${practiceTokens.length} chars` : `${revealedCount} / ${practiceTokens.length} chars`;
 
       // Group tokens into clauses separated by isBreak tokens for clear visual spacing
       const clauses = [];
@@ -602,7 +621,7 @@
             return;
           }
 
-          const isRevealed = mode === 'complete' || mode === 'mistake' || idx < activeTokenIndex;
+          const isRevealed = mode === 'preview' || mode === 'complete' || mode === 'mistake' || idx < activeTokenIndex;
           const isActive = mode === 'practice' && idx === activeTokenIndex;
           const isMistake = mode === 'mistake' && idx === mistakeTokenIndex;
           const toneClass = `tone-${tok.tone || 5}`;
@@ -613,8 +632,8 @@
             slot.classList.add('slot-mistake');
           }
 
-          // Pinyin line (only visible in mistake or complete mode)
-          if (mode === 'mistake' || mode === 'complete') {
+          // Pinyin line (visible in preview, mistake, or complete mode)
+          if (mode === 'preview' || mode === 'mistake' || mode === 'complete') {
             const py = document.createElement('span');
             py.className = `text-xs sm:text-sm font-medium mb-1 leading-none ${toneClass}`;
             py.textContent = tok.pinyin;
@@ -647,10 +666,24 @@
       });
 
       // Mode-specific UI sections
-      if (mode === 'practice') {
+      if (mode === 'preview') {
+        elStatusBadge.textContent = 'Preview Mode';
+        elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20';
+        elBtnShowSentence.classList.add('hidden');
+        elEnglishText.textContent = sentence.english || '';
+        elEnglishBox.classList.remove('hidden');
+        elPreviewActions.classList.remove('hidden');
+        elMistakeBanner.classList.add('hidden');
+        elCompleteActions.classList.add('hidden');
+        elInputWrapper.classList.add('hidden');
+        elRecallInput.disabled = true;
+        elRecallInput.blur();
+      } else if (mode === 'practice') {
         elStatusBadge.textContent = 'Recall Mode';
         elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20';
+        elBtnShowSentence.classList.remove('hidden');
         elEnglishBox.classList.add('hidden');
+        elPreviewActions.classList.add('hidden');
         elMistakeBanner.classList.add('hidden');
         elCompleteActions.classList.add('hidden');
         elInputWrapper.classList.remove('hidden');
@@ -658,8 +691,10 @@
       } else if (mode === 'mistake') {
         elStatusBadge.textContent = 'Mistake';
         elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30';
+        elBtnShowSentence.classList.add('hidden');
         elEnglishText.textContent = sentence.english || '';
         elEnglishBox.classList.remove('hidden');
+        elPreviewActions.classList.add('hidden');
         const badTok = tokens[mistakeTokenIndex] || {};
         elMistakeCharInfo.textContent = `${badTok.char || ''} (${badTok.pinyin || ''})`;
         elMistakeBanner.classList.remove('hidden');
@@ -670,8 +705,10 @@
       } else if (mode === 'complete') {
         elStatusBadge.textContent = 'Sentence Complete!';
         elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        elBtnShowSentence.classList.add('hidden');
         elEnglishText.textContent = sentence.english || '';
         elEnglishBox.classList.remove('hidden');
+        elPreviewActions.classList.add('hidden');
         elMistakeBanner.classList.add('hidden');
         elCompleteActions.classList.remove('hidden');
         elInputWrapper.classList.add('hidden');
@@ -682,6 +719,33 @@
         elBtnNextSentence.disabled = isLast;
         elBtnNextSentence.textContent = isLast ? 'Finished Set' : 'Next Sentence';
       }
+    }
+
+    function showPreviewMode() {
+      const sentence = sentences[currentIndex];
+      mode = 'preview';
+      mistakeTokenIndex = -1;
+      typedBuffer = '';
+      elRecallInput.value = '';
+      activeTokenIndex = findNextPracticeIndex(sentence.tokens || [], 0);
+      renderSentence();
+    }
+
+    function startRecall() {
+      const sentence = sentences[currentIndex];
+      mode = 'practice';
+      mistakeTokenIndex = -1;
+      typedBuffer = '';
+      elRecallInput.value = '';
+      activeTokenIndex = findNextPracticeIndex(sentence.tokens || [], 0);
+      elInputHint.innerHTML = `Type 1st letter of pinyin (<span class="text-[#e8eaed] font-semibold">zh</span>, <span class="text-[#e8eaed] font-semibold">ch</span>, <span class="text-[#e8eaed] font-semibold">sh</span> need 2 letters)`;
+      renderSentence();
+      focusInput();
+    }
+
+    function resetCurrentSentence() {
+      showPreviewMode();
+    }
     }
 
     function resetCurrentSentence() {
@@ -787,18 +851,18 @@
 
     // ------------------------------------------------------------------
     // Event Listeners
-    // ------------------------------------------------------------------
-    elRecallInput.addEventListener('input', (e) => {
-      if (mode !== 'practice') {
-        elRecallInput.value = '';
+    // Also allow pressing any key to restart from mistake, or Enter/Space to start recall from preview
+    document.addEventListener('keydown', (e) => {
+      if (e.target.closest('#importModal') || e.target.closest('#drawerBackdrop')) return;
+      if (mode === 'preview' && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        startRecall();
         return;
       }
-      const val = elRecallInput.value;
-      elRecallInput.value = '';
-      if (val) {
-        // Process each typed letter in order (supports fast typing)
-        for (const ch of val) {
-          if (mode === 'practice') handleInputChar(ch);
+      if (mode === 'mistake' && Date.now() >= mistakeLockUntil) {
+        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          startRecall();
         }
       }
     });
@@ -835,6 +899,8 @@
     // Top bar controls
     elBtnPrev.addEventListener('click', () => goToSentence(currentIndex - 1));
     elBtnNext.addEventListener('click', () => goToSentence(currentIndex + 1));
+    elBtnStartRecall.addEventListener('click', () => startRecall());
+    elBtnShowSentence.addEventListener('click', () => showPreviewMode());
 
     elBtnToneToggle.addEventListener('click', () => {
       toneColorsOn = !toneColorsOn;
@@ -942,7 +1008,7 @@
       elImportTextarea.value = '';
       showToast(`Appended ${data.length} sentence(s).`);
       renderSentence();
-      focusInput();
+      if (mode === 'practice') focusInput();
     });
 
     elBtnLoadSample.addEventListener('click', () => {
@@ -961,3 +1027,4 @@
   </script>
 </body>
 </html>
+```
