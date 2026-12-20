@@ -745,18 +745,6 @@
     function resetCurrentSentence() {
       showPreviewMode();
     }
-    }
-
-    function resetCurrentSentence() {
-      const sentence = sentences[currentIndex];
-      mode = 'practice';
-      mistakeTokenIndex = -1;
-      typedBuffer = '';
-      elRecallInput.value = '';
-      activeTokenIndex = findNextPracticeIndex(sentence.tokens || [], 0);
-      renderSentence();
-      focusInput();
-    }
 
     function focusInput() {
       if (mode !== 'practice') return;
@@ -850,7 +838,21 @@
 
     // ------------------------------------------------------------------
     // Event Listeners
-    // Also allow pressing any key to restart from mistake, or Enter/Space to start recall from preview
+    // ------------------------------------------------------------------
+    elRecallInput.addEventListener('input', (e) => {
+      if (mode !== 'practice') {
+        e.target.value = '';
+        return;
+      }
+      const val = e.target.value;
+      e.target.value = '';
+      for (let i = 0; i < val.length; i++) {
+        handleInputChar(val[i]);
+        if (mode !== 'practice') break;
+      }
+    });
+
+    // Global keydown: Enter/Space starts recall from Preview; any key restarts from Mistake
     document.addEventListener('keydown', (e) => {
       if (e.target.closest('#importModal') || e.target.closest('#drawerBackdrop')) return;
       if (mode === 'preview' && (e.key === 'Enter' || e.key === ' ')) {
@@ -875,17 +877,7 @@
         return;
       }
       e.preventDefault();
-      resetCurrentSentence();
-    });
-
-    // Also allow pressing any key to restart from mistake
-    document.addEventListener('keydown', (e) => {
-      if (mode === 'mistake' && Date.now() >= mistakeLockUntil) {
-        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-          e.preventDefault();
-          resetCurrentSentence();
-        }
-      }
+      startRecall();
     });
 
     // Keep input focused when clicking main card in practice mode
@@ -994,7 +986,7 @@
       saveState();
       elImportModal.classList.add('hidden');
       elImportTextarea.value = '';
-      showToast(`Imported ${data.length} sentence(s).`);
+      showToast(`Loaded ${data.length} sentence(s)!`);
       resetCurrentSentence();
     });
 
@@ -1005,7 +997,7 @@
       saveState();
       elImportModal.classList.add('hidden');
       elImportTextarea.value = '';
-      showToast(`Appended ${data.length} sentence(s).`);
+      showToast(`Appended ${data.length} sentence(s)!`);
       renderSentence();
       if (mode === 'practice') focusInput();
     });
