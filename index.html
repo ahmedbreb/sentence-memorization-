@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Chinese Sentence Recall</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans SC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-main: #0f1115;
+      --bg-card: #1a1d24;
+      --bg-card-hover: #222630;
+      --text-main: #e8eaed;
+      --text-muted: #9aa0a6;
+      --tone-1: #4da6ff; /* Blue */
+      --tone-2: #4dff88; /* Green */
+      --tone-3: #ffaa4d; /* Orange */
+      --tone-4: #ff4d4d; /* Red */
+      --tone-5: #a0a0a0; /* Neutral / Grey */
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      overflow-x: hidden;
+      touch-action: manipulation;
+    }
+
+    .font-zh {
+      font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    }
+
+    /* Tone color classes */
+    .tone-colors-on .tone-1 { color: var(--tone-1); }
+    .tone-colors-on .tone-2 { color: var(--tone-2); }
+    .tone-colors-on .tone-3 { color: var(--tone-3); }
+    .tone-colors-on .tone-4 { color: var(--tone-4); }
+    .tone-colors-on .tone-5,
+    .tone-colors-on .tone-0 { color: var(--tone-5); }
+
+    /* When tone colors are off, revert to crisp off-white */
+    .tone-colors-off .tone-1,
+    .tone-colors-off .tone-2,
+    .tone-colors-off .tone-3,
+    .tone-colors-off .tone-4,
+    .tone-colors-off .tone-5,
+    .tone-colors-off .tone-0 {
+      color: var(--text-main);
+    }
+
+    /* Active slot pulse */
+    @keyframes activePulse {
+      0%, 100% { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25); }
+      50% { border-color: #93c5fd; box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.12); }
+    }
+
+    .slot-active {
+      animation: activePulse 1.4s ease-in-out infinite;
+      border-bottom-color: #60a5fa !important;
+      background-color: rgba(96, 165, 250, 0.08);
+    }
+
+    /* Mistake highlight pulse */
+    @keyframes mistakePulse {
+      0%, 100% {
+        background-color: rgba(255, 77, 77, 0.22);
+        border-color: #ff4d4d;
+        box-shadow: 0 0 0 3px rgba(255, 77, 77, 0.3);
+      }
+      50% {
+        background-color: rgba(255, 77, 77, 0.35);
+        border-color: #ff7a7a;
+        box-shadow: 0 0 0 6px rgba(255, 77, 77, 0.12);
+      }
+    }
+
+    .slot-mistake {
+      animation: mistakePulse 1.1s ease-in-out infinite;
+      border: 2px solid #ff4d4d !important;
+      border-radius: 10px;
+    }
+
+    /* Smooth character reveal */
+    @keyframes popIn {
+      0% { transform: scale(0.86); opacity: 0.4; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .char-reveal {
+      animation: popIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    /* Custom scrollbar for dark mode */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f1115;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c313d;
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="tone-colors-on flex flex-col min-h-screen select-none">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-[#0f1115]/90 backdrop-blur-md border-b border-white/5 px-3 sm:px-6 py-3">
+    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      <!-- Left: Counter & Selector Drawer Trigger -->
+      <div class="flex items-center gap-2">
+        <button id="btnPrev" type="button" aria-label="Previous sentence"
+          class="p-2.5 rounded-xl bg-[#1a1d24] hover:bg-[#222630] active:scale-95 transition text-[#e8eaed] border border-white/5 disabled:opacity-30 disabled:pointer-events-none">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+          </svg>
+        </button>
+
+        <button id="btnDrawer" type="button"
+          class="px-3.5 py-2 rounded-xl bg-[#1a1d24] hover:bg-[#222630] active:scale-95 transition text-sm font-semibold text-[#e8eaed] border border-white/5 flex items-center gap-2">
+          <span id="counterText">1 / 3</span>
+          <svg class="w-3.5 h-3.5 text-[#9aa0a6]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+
+        <button id="btnNext" type="button" aria-label="Next sentence"
+          class="p-2.5 rounded-xl bg-[#1a1d24] hover:bg-[#222630] active:scale-95 transition text-[#e8eaed] border border-white/5 disabled:opacity-30 disabled:pointer-events-none">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Right: Tone Toggle & Import Modal Trigger -->
+      <div class="flex items-center gap-2">
+        <button id="btnToneToggle" type="button" title="Toggle tone colors"
+          class="px-3 py-2 rounded-xl bg-[#1a1d24] hover:bg-[#222630] active:scale-95 transition text-xs sm:text-sm font-medium border border-white/5 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#4da6ff]"></span>
+          <span id="toneToggleLabel" class="hidden sm:inline">Tones: On</span>
+          <span class="sm:hidden">Tones</span>
+        </button>
+
+        <button id="btnImportOpen" type="button"
+          class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 transition text-xs sm:text-sm font-semibold text-white shadow-lg shadow-blue-900/20">
+          Import
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Focus Area -->
+  <main id="practiceArea" class="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-6 sm:py-10 w-full max-w-4xl mx-auto">
+
+    <!-- Main Card -->
+    <div id="mainCard" class="w-full bg-[#1a1d24] border border-white/5 rounded-3xl p-5 sm:p-8 shadow-2xl shadow-black/40 transition-all">
+
+      <!-- Status / Mode Header -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-6">
+        <span id="statusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+          Recall Mode
+        </span>
+        <span id="progressText" class="text-xs font-medium text-[#9aa0a6]">0 / 0 chars</span>
+      </div>
+
+      <!-- Clause-Separated Sentence Display -->
+      <div id="sentenceContainer" class="flex flex-wrap items-end justify-center gap-x-8 gap-y-6 py-4 sm:py-6 min-h-[140px]">
+        <!-- Dynamically populated clauses and character slots -->
+      </div>
+
+      <!-- English Translation (Visible during Mistake or Completion) -->
+      <div id="englishBox" class="hidden mt-6 pt-5 border-t border-white/5 text-center">
+        <p id="englishText" class="text-base sm:text-lg text-[#e8eaed]/90 font-medium leading-relaxed"></p>
+      </div>
+
+      <!-- Mistake Hint Banner -->
+      <div id="mistakeBanner" class="hidden mt-6 p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-center">
+        <p class="text-sm sm:text-base font-semibold text-red-400">
+          Mistake on <span id="mistakeCharInfo" class="text-white underline decoration-red-400 underline-offset-4"></span>
+        </p>
+        <p class="text-xs sm:text-sm text-[#e8eaed]/80 mt-1.5">
+          Tap anywhere to restart from the beginning
+        </p>
+      </div>
+
+      <!-- Completion Actions -->
+      <div id="completeActions" class="hidden mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
+        <button id="btnResetCurrent" type="button"
+          class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-[#252a34] hover:bg-[#2f3542] active:scale-95 transition font-semibold text-[#e8eaed] border border-white/10">
+          Reset Current
+        </button>
+        <button id="btnNextSentence" type="button"
+          class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition font-semibold text-white shadow-lg shadow-emerald-900/30 disabled:bg-[#252a34] disabled:text-[#9aa0a6] disabled:shadow-none">
+          Next Sentence
+        </button>
+      </div>
+
+      <!-- Active Input Bar (Works seamlessly on Mobile Chrome / S Pen / Desktop) -->
+      <div id="inputWrapper" class="mt-8 flex flex-col items-center gap-3">
+        <div class="relative w-full max-w-xs">
+          <input
+            id="recallInput"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="Type initial..."
+            class="w-full text-center text-2xl sm:text-3xl font-bold tracking-widest uppercase py-3.5 px-4 rounded-2xl bg-[#0f1115] border-2 border-white/10 focus:border-blue-500 focus:outline-none text-[#e8eaed] placeholder:text-[#555b66] placeholder:text-base placeholder:tracking-normal placeholder:font-normal transition"
+          />
+        </div>
+        <p id="inputHint" class="text-xs text-[#9aa0a6] text-center">
+          Type 1st letter of pinyin (<span class="text-[#e8eaed] font-semibold">zh</span>, <span class="text-[#e8eaed] font-semibold">ch</span>, <span class="text-[#e8eaed] font-semibold">sh</span> need 2 letters)
+        </p>
+      </div>
+
+    </div>
+
+    <!-- Subtle Tone Legend -->
+    <div class="mt-6 flex flex-wrap items-center justify-center gap-4 text-xs text-[#9aa0a6]">
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#4da6ff]"></span>1st</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#4dff88]"></span>2nd</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#ffaa4d]"></span>3rd</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#ff4d4d]"></span>4th</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#a0a0a0]"></span>Neutral</span>
+    </div>
+  </main>
+
+  <!-- Sentence Selector Drawer -->
+  <div id="drawerBackdrop" class="hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-[#1a1d24] border border-white/10 w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[80vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-white/5">
+        <h2 class="text-base font-bold text-[#e8eaed]">Select Sentence</h2>
+        <button id="btnDrawerClose" type="button" class="p-2 rounded-xl hover:bg-white/5 text-[#9aa0a6]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div id="drawerList" class="overflow-y-auto p-3 space-y-2">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Import JSON Modal -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#1a1d24] border border-white/10 w-full max-w-2xl rounded-3xl shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/5">
+        <div>
+          <h2 class="text-lg font-bold text-[#e8eaed]">Import Sentences (JSON)</h2>
+          <p class="text-xs text-[#9aa0a6] mt-0.5">Paste the JSON array generated by your AI prompt.</p>
+        </div>
+        <button id="btnImportClose" type="button" class="p-2 rounded-xl hover:bg-white/5 text-[#9aa0a6]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 sm:p-6 overflow-y-auto flex-1">
+        <textarea id="importTextarea" rows="10"
+          placeholder='[ { "clauseText": "...", "english": "...", "tokens": [ ... ] } ]'
+          class="w-full rounded-2xl bg-[#0f1115] border border-white/10 focus:border-blue-500 focus:outline-none p-4 text-xs sm:text-sm font-mono text-[#e8eaed] resize-y"></textarea>
+
+        <div id="importError" class="hidden mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400"></div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <button id="btnLoadSample" type="button"
+            class="px-4 py-2.5 rounded-xl bg-[#252a34] hover:bg-[#2f3542] text-xs font-medium text-[#e8eaed] border border-white/5">
+            Reset to Starters
+          </button>
+          <div class="flex items-center gap-2">
+            <button id="btnImportAppend" type="button"
+              class="px-4 py-2.5 rounded-xl bg-[#252a34] hover:bg-[#2f3542] text-xs sm:text-sm font-semibold text-[#e8eaed] border border-white/10">
+              Append
+            </button>
+            <button id="btnImportReplace" type="button"
+              class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs sm:text-sm font-semibold text-white">
+              Replace Set
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Message -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#252a34] border border-white/10 text-xs sm:text-sm font-medium text-[#e8eaed] shadow-xl"></div>
+
+  <script>
+    // ------------------------------------------------------------------
+    // Starter Sentences (HSK 4/5) with clause breaks
+    // ------------------------------------------------------------------
+    const STARTER_SENTENCES = [
+      {
+        clauseText: "虽然学习中文不容易， 但是只要坚持练习， 就一定能说得很流利。",
+        english: "Although learning Chinese is not easy, as long as you keep practicing, you will definitely be able to speak it fluently.",
+        tokens: [
+          { char: "虽", pinyin: "suī", tone: 1 },
+          { char: "然", pinyin: "rán", tone: 2 },
+          { char: "学", pinyin: "xué", tone: 2 },
+          { char: "习", pinyin: "xí", tone: 2 },
+          { char: "中", pinyin: "zhōng", tone: 1 },
+          { char: "文", pinyin: "wén", tone: 2 },
+          { char: "不", pinyin: "bù", tone: 4 },
+          { char: "容", pinyin: "róng", tone: 2 },
+          { char: "易", pinyin: "yì", tone: 4 },
+          { isBreak: true, char: "，" },
+          { char: "但", pinyin: "dàn", tone: 4 },
+          { char: "是", pinyin: "shì", tone: 4 },
+          { char: "只", pinyin: "zhǐ", tone: 3 },
+          { char: "要", pinyin: "yào", tone: 4 },
+          { char: "坚", pinyin: "jiān", tone: 1 },
+          { char: "持", pinyin: "chí", tone: 2 },
+          { char: "练", pinyin: "liàn", tone: 4 },
+          { char: "习", pinyin: "xí", tone: 2 },
+          { isBreak: true, char: "，" },
+          { char: "就", pinyin: "jiù", tone: 4 },
+          { char: "一", pinyin: "yí", tone: 2 },
+          { char: "定", pinyin: "dìng", tone: 4 },
+          { char: "能", pinyin: "néng", tone: 2 },
+          { char: "说", pinyin: "shuō", tone: 1 },
+          { char: "得", pinyin: "de", tone: 5 },
+          { char: "很", pinyin: "hěn", tone: 3 },
+          { char: "流", pinyin: "liú", tone: 2 },
+          { char: "利", pinyin: "lì", tone: 4 },
+          { isBreak: true, char: "。" }
+        ]
+      },
+      {
+        clauseText: "无论遇到什么困难， 我们都应该保持冷静， 寻找解决的方法。",
+        english: "No matter what difficulties we encounter, we should stay calm and look for ways to solve them.",
+        tokens: [
+          { char: "无", pinyin: "wú", tone: 2 },
+          { char: "论", pinyin: "lùn", tone: 4 },
+          { char: "遇", pinyin: "yù", tone: 4 },
+          { char: "到", pinyin: "dào", tone: 4 },
+          { char: "什", pinyin: "shén", tone: 2 },
+          { char: "么", pinyin: "me", tone: 5 },
+          { char: "困", pinyin: "kùn", tone: 4 },
+          { char: "难", pinyin: "nán", tone: 2 },
+          { isBreak: true, char: "，" },
+          { char: "我", pinyin: "wǒ", tone: 3 },
+          { char: "们", pinyin: "men", tone: 5 },
+          { char: "都", pinyin: "dōu", tone: 1 },
+          { char: "应", pinyin: "yīng", tone: 1 },
+          { char: "该", pinyin: "gāi", tone: 1 },
+          { char: "保", pinyin: "bǎo", tone: 3 },
+          { char: "持", pinyin: "chí", tone: 2 },
+          { char: "冷", pinyin: "lěng", tone: 3 },
+          { char: "静", pinyin: "jìng", tone: 4 },
+          { isBreak: true, char: "，" },
+          { char: "寻", pinyin: "xún", tone: 2 },
+          { char: "找", pinyin: "zhǎo", tone: 3 },
+          { char: "解", pinyin: "jiě", tone: 3 },
+          { char: "决", pinyin: "jué", tone: 2 },
+          { char: "的", pinyin: "de", tone: 5 },
+          { char: "方", pinyin: "fāng", tone: 1 },
+          { char: "法", pinyin: "fǎ", tone: 3 },
+          { isBreak: true, char: "。" }
+        ]
+      },
+      {
+        clauseText: "如果明天天气好， 我打算和朋友去爬山， 顺便拍一些照片。",
+        english: "If the weather is good tomorrow, I plan to go hiking with friends and take some photos along the way.",
+        tokens: [
+          { char: "如", pinyin: "rú", tone: 2 },
+          { char: "果", pinyin: "guǒ", tone: 3 },
+          { char: "明", pinyin: "míng", tone: 2 },
+          { char: "天", pinyin: "tiān", tone: 1 },
+          { char: "天", pinyin: "tiān", tone: 1 },
+          { char: "气", pinyin: "qì", tone: 4 },
+          { char: "好", pinyin: "hǎo", tone: 3 },
+          { isBreak: true, char: "，" },
+          { char: "我", pinyin: "wǒ", tone: 3 },
+          { char: "打", pinyin: "dǎ", tone: 3 },
+          { char: "算", pinyin: "suàn", tone: 4 },
+          { char: "和", pinyin: "hé", tone: 2 },
+          { char: "朋", pinyin: "péng", tone: 2 },
+          { char: "友", pinyin: "yǒu", tone: 3 },
+          { char: "去", pinyin: "qù", tone: 4 },
+          { char: "爬", pinyin: "pá", tone: 2 },
+          { char: "山", pinyin: "shān", tone: 1 },
+          { isBreak: true, char: "，" },
+          { char: "顺", pinyin: "shùn", tone: 4 },
+          { char: "便", pinyin: "biàn", tone: 4 },
+          { char: "拍", pinyin: "pāi", tone: 1 },
+          { char: "一", pinyin: "yì", tone: 4 },
+          { char: "些", pinyin: "xiē", tone: 1 },
+          { char: "照", pinyin: "zhào", tone: 4 },
+          { char: "片", pinyin: "piàn", tone: 4 },
+          { isBreak: true, char: "。" }
+        ]
+      }
+    ];
+
+    const STORAGE_KEYS = {
+      sentences: 'zh_recall_sentences_v1',
+      index: 'zh_recall_index_v1',
+      toneColors: 'zh_recall_tone_colors_v1'
+    };
+
+    // App State
+    let sentences = [];
+    let currentIndex = 0;
+    let toneColorsOn = true;
+
+    // Practice State
+    let mode = 'practice'; // 'practice' | 'mistake' | 'complete'
+    let activeTokenIndex = 0; // Index inside sentence.tokens (always skips isBreak)
+    let mistakeTokenIndex = -1;
+    let typedBuffer = '';
+    let mistakeLockUntil = 0; // Tiny guard so the key/tap that caused mistake doesn't immediately dismiss it
+
+    // DOM Elements
+    const elCounter = document.getElementById('counterText');
+    const elBtnPrev = document.getElementById('btnPrev');
+    const elBtnNext = document.getElementById('btnNext');
+    const elBtnDrawer = document.getElementById('btnDrawer');
+    const elBtnToneToggle = document.getElementById('btnToneToggle');
+    const elToneToggleLabel = document.getElementById('toneToggleLabel');
+    const elBtnImportOpen = document.getElementById('btnImportOpen');
+
+    const elStatusBadge = document.getElementById('statusBadge');
+    const elProgressText = document.getElementById('progressText');
+    const elSentenceContainer = document.getElementById('sentenceContainer');
+    const elEnglishBox = document.getElementById('englishBox');
+    const elEnglishText = document.getElementById('englishText');
+    const elMistakeBanner = document.getElementById('mistakeBanner');
+    const elMistakeCharInfo = document.getElementById('mistakeCharInfo');
+    const elCompleteActions = document.getElementById('completeActions');
+    const elBtnResetCurrent = document.getElementById('btnResetCurrent');
+    const elBtnNextSentence = document.getElementById('btnNextSentence');
+
+    const elInputWrapper = document.getElementById('inputWrapper');
+    const elRecallInput = document.getElementById('recallInput');
+    const elInputHint = document.getElementById('inputHint');
+
+    const elDrawerBackdrop = document.getElementById('drawerBackdrop');
+    const elDrawerList = document.getElementById('drawerList');
+    const elBtnDrawerClose = document.getElementById('btnDrawerClose');
+
+    const elImportModal = document.getElementById('importModal');
+    const elBtnImportClose = document.getElementById('btnImportClose');
+    const elImportTextarea = document.getElementById('importTextarea');
+    const elImportError = document.getElementById('importError');
+    const elBtnLoadSample = document.getElementById('btnLoadSample');
+    const elBtnImportAppend = document.getElementById('btnImportAppend');
+    const elBtnImportReplace = document.getElementById('btnImportReplace');
+    const elToast = document.getElementById('toast');
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+    function normalizePinyin(py) {
+      return (py || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ü/g, 'v')
+        .replace(/[^a-z]/g, '');
+    }
+
+    function getTargetInitial(pinyin) {
+      const clean = normalizePinyin(pinyin);
+      if (clean.startsWith('zh') || clean.startsWith('ch') || clean.startsWith('sh')) {
+        return clean.slice(0, 2);
+      }
+      return clean.slice(0, 1);
+    }
+
+    function showToast(msg) {
+      elToast.textContent = msg;
+      elToast.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => elToast.classList.add('hidden'), 2200);
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.sentences, JSON.stringify(sentences));
+        localStorage.setItem(STORAGE_KEYS.index, String(currentIndex));
+        localStorage.setItem(STORAGE_KEYS.toneColors, toneColorsOn ? '1' : '0');
+      } catch (e) {
+        console.warn('localStorage unavailable', e);
+      }
+    }
+
+    function loadState() {
+      try {
+        const savedSentences = localStorage.getItem(STORAGE_KEYS.sentences);
+        if (savedSentences) {
+          const parsed = JSON.parse(savedSentences);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            sentences = parsed;
+          }
+        }
+        const savedIdx = parseInt(localStorage.getItem(STORAGE_KEYS.index), 10);
+        if (!isNaN(savedIdx) && savedIdx >= 0 && savedIdx < sentences.length) {
+          currentIndex = savedIdx;
+        }
+        const savedTone = localStorage.getItem(STORAGE_KEYS.toneColors);
+        if (savedTone === '0') toneColorsOn = false;
+      } catch (e) {
+        console.warn('Failed to load saved state', e);
+      }
+      if (!sentences.length) {
+        sentences = JSON.parse(JSON.stringify(STARTER_SENTENCES));
+        currentIndex = 0;
+      }
+    }
+
+    function applyToneClass() {
+      document.body.classList.toggle('tone-colors-on', toneColorsOn);
+      document.body.classList.toggle('tone-colors-off', !toneColorsOn);
+      elToneToggleLabel.textContent = toneColorsOn ? 'Tones: On' : 'Tones: Off';
+    }
+
+    function getPracticeTokens(sentence) {
+      return (sentence.tokens || []).filter(t => !t.isBreak && t.char && t.char.trim() !== '');
+    }
+
+    function findNextPracticeIndex(tokens, startIdx) {
+      let i = startIdx;
+      while (i < tokens.length && (tokens[i].isBreak || !tokens[i].pinyin)) {
+        i++;
+      }
+      return i;
+    }
+
+    // ------------------------------------------------------------------
+    // Rendering
+    // ------------------------------------------------------------------
+    function renderSentence() {
+      const sentence = sentences[currentIndex];
+      if (!sentence) return;
+
+      const tokens = sentence.tokens || [];
+      const practiceTokens = getPracticeTokens(sentence);
+
+      // Header counters
+      elCounter.textContent = `${currentIndex + 1} / ${sentences.length}`;
+      elBtnPrev.disabled = currentIndex === 0;
+      elBtnNext.disabled = currentIndex >= sentences.length - 1;
+
+      // Completed count
+      let revealedCount = 0;
+      for (let i = 0; i < tokens.length; i++) {
+        if (!tokens[i].isBreak && tokens[i].pinyin) {
+          if (mode === 'complete' || i < activeTokenIndex) revealedCount++;
+        }
+      }
+      elProgressText.textContent = `${revealedCount} / ${practiceTokens.length} chars`;
+
+      // Group tokens into clauses separated by isBreak tokens for clear visual spacing
+      const clauses = [];
+      let currentClause = [];
+      tokens.forEach((tok, idx) => {
+        if (tok.isBreak) {
+          // Attach punctuation to end of current clause
+          currentClause.push({ tok, idx });
+          clauses.push(currentClause);
+          currentClause = [];
+        } else {
+          currentClause.push({ tok, idx });
+        }
+      });
+      if (currentClause.length) clauses.push(currentClause);
+
+      // Render DOM
+      elSentenceContainer.innerHTML = '';
+      clauses.forEach(clauseItems => {
+        const clauseDiv = document.createElement('div');
+        clauseDiv.className = 'flex flex-wrap items-end justify-center gap-x-2 sm:gap-x-3 gap-y-4';
+
+        clauseItems.forEach(({ tok, idx }) => {
+          const isPunct = !!tok.isBreak || !tok.pinyin;
+
+          if (isPunct) {
+            const pSpan = document.createElement('span');
+            pSpan.className = 'font-zh text-2xl sm:text-3xl text-[#9aa0a6] pb-1.5 px-0.5';
+            pSpan.textContent = tok.char || '';
+            clauseDiv.appendChild(pSpan);
+            return;
+          }
+
+          const isRevealed = mode === 'complete' || mode === 'mistake' || idx < activeTokenIndex;
+          const isActive = mode === 'practice' && idx === activeTokenIndex;
+          const isMistake = mode === 'mistake' && idx === mistakeTokenIndex;
+          const toneClass = `tone-${tok.tone || 5}`;
+
+          const slot = document.createElement('div');
+          slot.className = 'flex flex-col items-center justify-end min-w-[36px] sm:min-w-[44px] px-1 pt-1 pb-1 transition-all';
+          if (isMistake) {
+            slot.classList.add('slot-mistake');
+          }
+
+          // Pinyin line (only visible in mistake or complete mode)
+          if (mode === 'mistake' || mode === 'complete') {
+            const py = document.createElement('span');
+            py.className = `text-xs sm:text-sm font-medium mb-1 leading-none ${toneClass}`;
+            py.textContent = tok.pinyin;
+            slot.appendChild(py);
+          }
+
+          // Character box
+          const charBox = document.createElement('div');
+          charBox.className = 'font-zh text-3xl sm:text-4xl font-bold leading-none h-10 sm:h-12 flex items-center justify-center min-w-[34px] sm:min-w-[40px] rounded-t-lg border-b-2 transition-all';
+
+          if (isRevealed) {
+            charBox.textContent = tok.char;
+            charBox.classList.add(toneClass, 'border-transparent');
+            if (mode === 'practice' && idx === activeTokenIndex - 1) {
+              charBox.classList.add('char-reveal');
+            }
+          } else {
+            charBox.innerHTML = isActive && typedBuffer ? `<span class="text-blue-400 text-xl font-sans uppercase">${typedBuffer}</span>` : '&nbsp;';
+            charBox.classList.add('border-white/25');
+            if (isActive) {
+              charBox.classList.add('slot-active');
+            }
+          }
+
+          slot.appendChild(charBox);
+          clauseDiv.appendChild(slot);
+        });
+
+        elSentenceContainer.appendChild(clauseDiv);
+      });
+
+      // Mode-specific UI sections
+      if (mode === 'practice') {
+        elStatusBadge.textContent = 'Recall Mode';
+        elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20';
+        elEnglishBox.classList.add('hidden');
+        elMistakeBanner.classList.add('hidden');
+        elCompleteActions.classList.add('hidden');
+        elInputWrapper.classList.remove('hidden');
+        elRecallInput.disabled = false;
+      } else if (mode === 'mistake') {
+        elStatusBadge.textContent = 'Mistake';
+        elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30';
+        elEnglishText.textContent = sentence.english || '';
+        elEnglishBox.classList.remove('hidden');
+        const badTok = tokens[mistakeTokenIndex] || {};
+        elMistakeCharInfo.textContent = `${badTok.char || ''} (${badTok.pinyin || ''})`;
+        elMistakeBanner.classList.remove('hidden');
+        elCompleteActions.classList.add('hidden');
+        elInputWrapper.classList.add('hidden');
+        elRecallInput.disabled = true;
+        elRecallInput.blur();
+      } else if (mode === 'complete') {
+        elStatusBadge.textContent = 'Sentence Complete!';
+        elStatusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        elEnglishText.textContent = sentence.english || '';
+        elEnglishBox.classList.remove('hidden');
+        elMistakeBanner.classList.add('hidden');
+        elCompleteActions.classList.remove('hidden');
+        elInputWrapper.classList.add('hidden');
+        elRecallInput.disabled = true;
+        elRecallInput.blur();
+
+        const isLast = currentIndex >= sentences.length - 1;
+        elBtnNextSentence.disabled = isLast;
+        elBtnNextSentence.textContent = isLast ? 'Finished Set' : 'Next Sentence';
+      }
+    }
+
+    function resetCurrentSentence() {
+      const sentence = sentences[currentIndex];
+      mode = 'practice';
+      mistakeTokenIndex = -1;
+      typedBuffer = '';
+      elRecallInput.value = '';
+      activeTokenIndex = findNextPracticeIndex(sentence.tokens || [], 0);
+      renderSentence();
+      focusInput();
+    }
+
+    function focusInput() {
+      if (mode !== 'practice') return;
+      // Only focus if modals/drawer are closed
+      if (!elImportModal.classList.contains('hidden') || !elDrawerBackdrop.classList.contains('hidden')) return;
+      setTimeout(() => {
+        try {
+          elRecallInput.focus({ preventScroll: true });
+        } catch (e) {
+          elRecallInput.focus();
+        }
+      }, 20);
+    }
+
+    function goToSentence(index) {
+      if (index < 0 || index >= sentences.length) return;
+      currentIndex = index;
+      saveState();
+      resetCurrentSentence();
+    }
+
+    // ------------------------------------------------------------------
+    // Core Recall Validation Logic
+    // ------------------------------------------------------------------
+    function handleInputChar(rawChar) {
+      if (mode !== 'practice') return;
+      const char = (rawChar || '').toLowerCase().replace(/[^a-z]/g, '');
+      if (!char) return;
+
+      const sentence = sentences[currentIndex];
+      const tokens = sentence.tokens || [];
+      const currentTok = tokens[activeTokenIndex];
+      if (!currentTok) return;
+
+      const target = getTargetInitial(currentTok.pinyin); // 1 char, or 2 chars for zh/ch/sh
+      typedBuffer += char;
+
+      if (target.length === 2) {
+        // Expecting zh, ch, or sh
+        if (typedBuffer.length === 1) {
+          if (typedBuffer === target[0]) {
+            // Correct first letter ('z', 'c', or 's') -> wait for 'h'
+            elInputHint.innerHTML = `Good! Now type <span class="text-blue-400 font-bold">h</span> to complete <span class="text-white font-semibold">${target}</span>`;
+            renderSentence();
+            return;
+          } else {
+            triggerMistake();
+            return;
+          }
+        } else {
+          if (typedBuffer === target) {
+            advanceCharacter();
+            return;
+          } else {
+            triggerMistake();
+            return;
+          }
+        }
+      } else {
+        // Single letter initial
+        if (typedBuffer[0] === target[0]) {
+          advanceCharacter();
+        } else {
+          triggerMistake();
+        }
+      }
+    }
+
+    function advanceCharacter() {
+      const sentence = sentences[currentIndex];
+      const tokens = sentence.tokens || [];
+      typedBuffer = '';
+      elRecallInput.value = '';
+      elInputHint.innerHTML = `Type 1st letter of pinyin (<span class="text-[#e8eaed] font-semibold">zh</span>, <span class="text-[#e8eaed] font-semibold">ch</span>, <span class="text-[#e8eaed] font-semibold">sh</span> need 2 letters)`;
+
+      activeTokenIndex = findNextPracticeIndex(tokens, activeTokenIndex + 1);
+      if (activeTokenIndex >= tokens.length) {
+        mode = 'complete';
+      }
+      renderSentence();
+    }
+
+    function triggerMistake() {
+      mode = 'mistake';
+      mistakeTokenIndex = activeTokenIndex;
+      typedBuffer = '';
+      elRecallInput.value = '';
+      mistakeLockUntil = Date.now() + 260;
+      renderSentence();
+    }
+
+    // ------------------------------------------------------------------
+    // Event Listeners
+    // ------------------------------------------------------------------
+    elRecallInput.addEventListener('input', (e) => {
+      if (mode !== 'practice') {
+        elRecallInput.value = '';
+        return;
+      }
+      const val = elRecallInput.value;
+      elRecallInput.value = '';
+      if (val) {
+        // Process each typed letter in order (supports fast typing)
+        for (const ch of val) {
+          if (mode === 'practice') handleInputChar(ch);
+        }
+      }
+    });
+
+    // Global tap/pointerdown to restart from mistake state (zero latency on mobile)
+    document.addEventListener('pointerdown', (e) => {
+      if (mode !== 'mistake') return;
+      if (Date.now() < mistakeLockUntil) return;
+      // Ignore clicks inside modals or top header buttons
+      if (e.target.closest('header') || e.target.closest('#importModal') || e.target.closest('#drawerBackdrop')) {
+        return;
+      }
+      e.preventDefault();
+      resetCurrentSentence();
+    });
+
+    // Also allow pressing any key to restart from mistake
+    document.addEventListener('keydown', (e) => {
+      if (mode === 'mistake' && Date.now() >= mistakeLockUntil) {
+        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          resetCurrentSentence();
+        }
+      }
+    });
+
+    // Keep input focused when clicking main card in practice mode
+    document.getElementById('mainCard').addEventListener('click', (e) => {
+      if (mode === 'practice' && !e.target.closest('button')) {
+        focusInput();
+      }
+    });
+
+    // Top bar controls
+    elBtnPrev.addEventListener('click', () => goToSentence(currentIndex - 1));
+    elBtnNext.addEventListener('click', () => goToSentence(currentIndex + 1));
+
+    elBtnToneToggle.addEventListener('click', () => {
+      toneColorsOn = !toneColorsOn;
+      applyToneClass();
+      saveState();
+      renderSentence();
+    });
+
+    // Completion buttons
+    elBtnResetCurrent.addEventListener('click', () => resetCurrentSentence());
+    elBtnNextSentence.addEventListener('click', () => {
+      if (currentIndex < sentences.length - 1) goToSentence(currentIndex + 1);
+    });
+
+    // Drawer
+    function openDrawer() {
+      elDrawerList.innerHTML = '';
+      sentences.forEach((s, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full text-left p-3.5 rounded-2xl border transition ${
+          idx === currentIndex
+            ? 'bg-blue-500/15 border-blue-500/40 text-white'
+            : 'bg-[#0f1115] border-white/5 hover:bg-[#222630] text-[#e8eaed]'
+        }`;
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-xs font-bold ${idx === currentIndex ? 'text-blue-400' : 'text-[#9aa0a6]'}">#${idx + 1}</span>
+          </div>
+          <div class="font-zh text-base font-medium truncate">${s.clauseText || ''}</div>
+          <div class="text-xs text-[#9aa0a6] truncate mt-0.5">${s.english || ''}</div>
+        `;
+        btn.addEventListener('click', () => {
+          elDrawerBackdrop.classList.add('hidden');
+          goToSentence(idx);
+        });
+        elDrawerList.appendChild(btn);
+      });
+      elDrawerBackdrop.classList.remove('hidden');
+    }
+
+    elBtnDrawer.addEventListener('click', openDrawer);
+    elBtnDrawerClose.addEventListener('click', () => elDrawerBackdrop.classList.add('hidden'));
+    elDrawerBackdrop.addEventListener('click', (e) => {
+      if (e.target === elDrawerBackdrop) elDrawerBackdrop.classList.add('hidden');
+    });
+
+    // Import Modal
+    elBtnImportOpen.addEventListener('click', () => {
+      elImportError.classList.add('hidden');
+      elImportModal.classList.remove('hidden');
+    });
+    elBtnImportClose.addEventListener('click', () => {
+      elImportModal.classList.add('hidden');
+      focusInput();
+    });
+    elImportModal.addEventListener('click', (e) => {
+      if (e.target === elImportModal) {
+        elImportModal.classList.add('hidden');
+        focusInput();
+      }
+    });
+
+    function parseAndValidateImport() {
+      elImportError.classList.add('hidden');
+      try {
+        let raw = elImportTextarea.value.trim();
+        // Strip markdown code fences if pasted directly from AI
+        raw = raw.replace(/^```json\s*/i, '').replace(/^```\s*/, '').replace(/\s*```$/, '');
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+          throw new Error('JSON must be a non-empty array of sentence objects.');
+        }
+        for (let i = 0; i < parsed.length; i++) {
+          if (!parsed[i] || !Array.isArray(parsed[i].tokens)) {
+            throw new Error(`Item ${i + 1} is missing a valid "tokens" array.`);
+          }
+        }
+        return parsed;
+      } catch (err) {
+        elImportError.textContent = `Invalid JSON: ${err.message}`;
+        elImportError.classList.remove('hidden');
+        return null;
+      }
+    }
+
+    elBtnImportReplace.addEventListener('click', () => {
+      const data = parseAndValidateImport();
+      if (!data) return;
+      sentences = data;
+      currentIndex = 0;
+      saveState();
+      elImportModal.classList.add('hidden');
+      elImportTextarea.value = '';
+      showToast(`Imported ${data.length} sentence(s).`);
+      resetCurrentSentence();
+    });
+
+    elBtnImportAppend.addEventListener('click', () => {
+      const data = parseAndValidateImport();
+      if (!data) return;
+      sentences = sentences.concat(data);
+      saveState();
+      elImportModal.classList.add('hidden');
+      elImportTextarea.value = '';
+      showToast(`Appended ${data.length} sentence(s).`);
+      renderSentence();
+      focusInput();
+    });
+
+    elBtnLoadSample.addEventListener('click', () => {
+      sentences = JSON.parse(JSON.stringify(STARTER_SENTENCES));
+      currentIndex = 0;
+      saveState();
+      elImportModal.classList.add('hidden');
+      showToast('Restored starter sentences.');
+      resetCurrentSentence();
+    });
+
+    // Boot
+    loadState();
+    applyToneClass();
+    resetCurrentSentence();
+  </script>
+</body>
+</html>
