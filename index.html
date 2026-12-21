@@ -163,7 +163,11 @@
       border-color: var(--success);
     }
 
-    /* Centered window in the viewport */
+    button.btn-danger {
+      color: var(--danger);
+      border-color: rgba(248, 81, 73, 0.4);
+    }
+
     main {
       flex: 1;
       display: flex;
@@ -207,7 +211,6 @@
     .badge.mistake { color: var(--danger); }
     .badge.complete { color: var(--success); }
 
-    /* Chinese line — always centered */
     .sentence-flow {
       display: flex;
       flex-wrap: wrap;
@@ -287,7 +290,6 @@
       padding-bottom: 10px;
     }
 
-    /* English translation — always centered */
     .english-flow {
       font-size: var(--eng-size);
       line-height: 1.75;
@@ -323,14 +325,12 @@
       padding-top: 2px;
     }
 
-    /* Tone colors */
     .t1 { color: var(--tone-1); }
     .t2 { color: var(--tone-2); }
     .t3 { color: var(--tone-3); }
     .t4 { color: var(--tone-4); }
     .t5 { color: var(--tone-5); }
 
-    /* Persistent recall input so keyboard never bounces */
     .recall-input-wrap {
       margin-top: 16px;
       display: none;
@@ -441,7 +441,13 @@
 
     .modal-actions {
       display: flex;
-      justify-content: flex-end;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .modal-actions-right {
+      display: flex;
       gap: 8px;
     }
   </style>
@@ -472,7 +478,6 @@
 
       <div id="contentArea"></div>
 
-      <!-- Kept permanently in DOM so mobile keyboard never closes/reopens between characters -->
       <div class="recall-input-wrap" id="recallWrap">
         <input
           id="recallInput"
@@ -495,8 +500,11 @@
       <textarea id="importTextarea" placeholder='Paste your JSON array here (markdown ```json fences are automatically stripped)...'></textarea>
       <div class="modal-error" id="importError"></div>
       <div class="modal-actions">
-        <button class="btn" id="cancelImportBtn">Cancel</button>
-        <button class="btn btn-primary" id="confirmImportBtn">Load Sentences</button>
+        <button class="btn btn-danger" id="clearImportBtn">Clear Text</button>
+        <div class="modal-actions-right">
+          <button class="btn" id="cancelImportBtn">Cancel</button>
+          <button class="btn btn-primary" id="confirmImportBtn">Load Sentences</button>
+        </div>
       </div>
     </div>
   </div>
@@ -874,7 +882,6 @@
       }
     }
 
-    // Single persistent input listener — never destroys/recreates the input
     elRecallInput.addEventListener("input", () => {
       if (mode !== "recall") return;
       const sentence = sentences[currentIndex];
@@ -926,7 +933,6 @@
       render();
     }
 
-    // Tap anywhere to retry (mistake) or reset (complete)
     elMain.addEventListener("click", () => {
       if (mode === "mistake" || mode === "complete") {
         startRecall();
@@ -960,6 +966,12 @@
       importError.textContent = "";
       importModal.classList.add("open");
       setTimeout(() => importTextarea.focus(), 50);
+    });
+
+    document.getElementById("clearImportBtn").addEventListener("click", () => {
+      importTextarea.value = "";
+      importError.textContent = "";
+      importTextarea.focus();
     });
 
     document.getElementById("cancelImportBtn").addEventListener("click", () => {
