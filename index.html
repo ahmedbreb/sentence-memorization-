@@ -290,6 +290,14 @@
       line-height: 1.15;
     }
 
+    .inline-latin {
+      font-size: var(--hanzi-size);
+      color: var(--text);
+      font-weight: 500;
+      line-height: 1.15;
+      padding: 0 2px;
+    }
+
     .word-underline {
       width: 100%;
       border-top: 1px solid var(--border);
@@ -552,7 +560,7 @@
           enterkeyhint="done"
           placeholder="Type initial..."
         />
-        <div class="hint">Enter 1st letter of pinyin (or 2 letters for zh, ch, sh)</div>
+        <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
       </div>
     </div>
   </main>
@@ -651,6 +659,23 @@
     const elRecallInput = document.getElementById("recallInput");
     const elMain = document.getElementById("appMain");
 
+    // Only Chinese Hanzi characters require recall input.
+    // Punctuation (even without isBreak:true) and embedded English/numbers are displayed as-is and skipped.
+    function isChineseChar(str) {
+      return /^[\u4e00-\u9fff\u3400-\u4dbf]+$/.test((str || "").trim());
+    }
+
+    function isRecallableToken(tok) {
+      if (!tok || tok.isBreak) return false;
+      const ch = (tok.char || "").trim();
+      if (!ch || !isChineseChar(ch)) return false;
+      return Boolean(normalizePinyin(tok.pinyin));
+    }
+
+    function isClausePunctuation(ch) {
+      return /^[，。？！；、：,.;:!?“”‘’"'（）()《》【】—…·\-\s]+$/.test((ch || "").trim());
+    }
+
     function syncGlossButton() {
       elGlossToggleBtn.textContent = showWordGloss ? "Word Gloss: On" : "Word Gloss: Off";
       elGlossToggleBtn.setAttribute("aria-pressed", String(showWordGloss));
@@ -714,7 +739,7 @@
     });
 
     function getActiveTokens(sentence) {
-      return (sentence.tokens || []).filter(t => !t.isBreak);
+      return (sentence.tokens || []).filter(isRecallableToken);
     }
 
     function getCompletedWordIds(sentence, completedCount) {
@@ -757,7 +782,6 @@
         grouped.get(key).push(cleanText);
       });
 
-      // Order by wordId (handles Chinese vs English word-order differences cleanly)
       return Array.from(grouped.entries())
         .sort((a, b) => {
           const na = Number(a[0]);
@@ -827,7 +851,8 @@
       const groups = [];
       let current = null;
       tokens.forEach((tok, idx) => {
-        if (tok.isBreak) {
+        const isBreak = Boolean(tok.isBreak) || (!isChineseChar(tok.char) && isClausePunctuation(tok.char));
+        if (isBreak) {
           if (current) { groups.push(current); current = null; }
           groups.push({ isBreak: true, char: tok.char });
         } else {
@@ -881,6 +906,15 @@
         charsWrap.className = "word-chars";
 
         group.tokens.forEach(tok => {
+          if (!isRecallableToken(tok)) {
+            // Embedded English word, number, or non-Chinese symbol — display as-is
+            const span = document.createElement("span");
+            span.className = "inline-latin";
+            span.textContent = tok.char;
+            charsWrap.appendChild(span);
+            return;
+          }
+
           const cb = document.createElement("div");
           cb.className = "char-box" + (showMistake && activeCounter === mistakeIndex ? " mistake-char" : "");
           activeCounter++;
@@ -968,6 +1002,15 @@
         charsWrap.className = "word-chars";
 
         group.tokens.forEach(tok => {
+          if (!isRecallableToken(tok)) {
+            // Show embedded English words / non-Chinese text directly as-is
+            const span = document.createElement("span");
+            span.className = "inline-latin";
+            span.textContent = tok.char;
+            charsWrap.appendChild(span);
+            return;
+          }
+
           if (activeCounter < progress) {
             const cb = document.createElement("div");
             cb.className = "char-box";
@@ -1105,11 +1148,20 @@
     });
 
     function startRecall() {
-      mode = "recall";
+      const sentence = sentences[currentIndex];
+      const activeTokens = getActiveTokens(sentence);
       progress = 0;
       mistakeIndex = -1;
       activeWordId = null;
       elRecallInput.value = "";
+
+      if (activeTokens.length === 0) {
+        mode = "complete";
+        render();
+        return;
+      }
+
+      mode = "recall";
       render();
       elRecallInput.focus();
     }
