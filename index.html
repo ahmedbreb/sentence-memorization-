@@ -156,6 +156,12 @@
       cursor: not-allowed;
     }
 
+    button.btn.toggle-active {
+      background: rgba(63, 185, 80, 0.18);
+      border-color: var(--success);
+      color: var(--success);
+    }
+
     button.btn-primary {
       background: var(--accent);
       color: #0d1117;
@@ -197,7 +203,15 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .card-top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .badge {
@@ -293,6 +307,46 @@
       margin-right: var(--clause-gap);
       align-self: flex-end;
       padding-bottom: 10px;
+    }
+
+    /* Unlocked English word gloss strip in Recall mode */
+    .gloss-strip {
+      display: none;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border);
+      min-height: 2.1rem;
+    }
+
+    .gloss-strip.visible {
+      display: flex;
+    }
+
+    .gloss-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 99px;
+      background: var(--surface-2);
+      border: 1px solid rgba(63, 185, 80, 0.35);
+      font-size: var(--eng-size);
+      color: var(--text);
+    }
+
+    .gloss-chip .gloss-id {
+      font-size: 0.65rem;
+      color: var(--success);
+      font-weight: 700;
+    }
+
+    .gloss-placeholder {
+      font-size: 0.78rem;
+      color: var(--muted);
+      align-self: center;
     }
 
     .english-flow {
@@ -479,10 +533,14 @@
     <div class="card" id="card">
       <div class="card-top">
         <span class="badge preview" id="modeBadge">Preview</span>
-        <button class="btn" id="peekBtn" style="display:none; padding:4px 9px; font-size:0.75rem;">Show Sentence</button>
+        <div class="card-top-actions">
+          <button class="btn" id="glossToggleBtn" style="padding:4px 9px; font-size:0.75rem;" aria-pressed="false">Word Gloss: Off</button>
+          <button class="btn" id="peekBtn" style="display:none; padding:4px 9px; font-size:0.75rem;">Show Sentence</button>
+        </div>
       </div>
 
       <div id="contentArea"></div>
+      <div class="gloss-strip" id="glossStrip" aria-live="polite"></div>
 
       <div class="recall-input-wrap" id="recallWrap">
         <input
@@ -572,6 +630,7 @@
 
     const STORAGE_KEY_DATA = "zh_recall_sentences_v2";
     const STORAGE_KEY_SIZE = "zh_recall_size_v1";
+    const STORAGE_KEY_GLOSS = "zh_recall_word_gloss_v1";
 
     let sentences = loadSentences();
     let currentIndex = 0;
@@ -579,15 +638,33 @@
     let progress = 0;
     let mistakeIndex = -1;
     let activeWordId = null;
+    let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
 
     const elPrevBtn = document.getElementById("prevBtn");
     const elCounter = document.getElementById("counter");
     const elModeBadge = document.getElementById("modeBadge");
+    const elGlossToggleBtn = document.getElementById("glossToggleBtn");
     const elPeekBtn = document.getElementById("peekBtn");
     const elContent = document.getElementById("contentArea");
+    const elGlossStrip = document.getElementById("glossStrip");
     const elRecallWrap = document.getElementById("recallWrap");
     const elRecallInput = document.getElementById("recallInput");
     const elMain = document.getElementById("appMain");
+
+    function syncGlossButton() {
+      elGlossToggleBtn.textContent = showWordGloss ? "Word Gloss: On" : "Word Gloss: Off";
+      elGlossToggleBtn.setAttribute("aria-pressed", String(showWordGloss));
+      elGlossToggleBtn.classList.toggle("toggle-active", showWordGloss);
+    }
+    syncGlossButton();
+
+    elGlossToggleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      showWordGloss = !showWordGloss;
+      localStorage.setItem(STORAGE_KEY_GLOSS, showWordGloss ? "1" : "0");
+      syncGlossButton();
+      renderGlossStrip();
+    });
 
     // Size selector
     const sizeBtns = document.querySelectorAll(".size-btn");
@@ -638,6 +715,96 @@
 
     function getActiveTokens(sentence) {
       return (sentence.tokens || []).filter(t => !t.isBreak);
+    }
+
+    function getCompletedWordIds(sentence, completedCount) {
+      const activeTokens = getActiveTokens(sentence);
+      const totals = new Map();
+      const done = new Map();
+
+      activeTokens.forEach((tok, idx) => {
+        if (tok.wordId === null || tok.wordId === undefined) return;
+        const key = String(tok.wordId);
+        totals.set(key, (totals.get(key) || 0) + 1);
+        if (idx < completedCount) {
+          done.set(key, (done.get(key) || 0) + 1);
+        }
+      });
+
+      const completedIds = [];
+      totals.forEach((total, key) => {
+        if (done.get(key) === total) {
+          completedIds.push(key);
+        }
+      });
+      return completedIds;
+    }
+
+    function getEnglishGlossEntries(sentence, completedWordIds) {
+      const parts = Array.isArray(sentence.englishParts) ? sentence.englishParts : [];
+      if (parts.length === 0 || completedWordIds.length === 0) return [];
+
+      const completedSet = new Set(completedWordIds.map(String));
+      const grouped = new Map();
+
+      parts.forEach(part => {
+        if (part.wordId === null || part.wordId === undefined) return;
+        const key = String(part.wordId);
+        if (!completedSet.has(key)) return;
+        const cleanText = (part.text || "").trim();
+        if (!cleanText || /^[,.;:!?]+$/.test(cleanText)) return;
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(cleanText);
+      });
+
+      // Order by wordId (handles Chinese vs English word-order differences cleanly)
+      return Array.from(grouped.entries())
+        .sort((a, b) => {
+          const na = Number(a[0]);
+          const nb = Number(b[0]);
+          if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+          return a[0].localeCompare(b[0]);
+        })
+        .map(([wordId, phrases]) => ({
+          wordId,
+          text: phrases.join(" / ")
+        }));
+    }
+
+    function renderGlossStrip() {
+      if (!showWordGloss || mode !== "recall") {
+        elGlossStrip.classList.remove("visible");
+        elGlossStrip.innerHTML = "";
+        return;
+      }
+
+      const sentence = sentences[currentIndex];
+      const completedIds = getCompletedWordIds(sentence, progress);
+      const entries = getEnglishGlossEntries(sentence, completedIds);
+
+      elGlossStrip.classList.add("visible");
+      elGlossStrip.innerHTML = "";
+
+      if (entries.length === 0) {
+        const ph = document.createElement("span");
+        ph.className = "gloss-placeholder";
+        ph.textContent = "Finish all characters in a word to reveal its English meaning.";
+        elGlossStrip.appendChild(ph);
+        return;
+      }
+
+      entries.forEach(entry => {
+        const chip = document.createElement("span");
+        chip.className = "gloss-chip";
+        const idSpan = document.createElement("span");
+        idSpan.className = "gloss-id";
+        idSpan.textContent = `#${entry.wordId}`;
+        const textSpan = document.createElement("span");
+        textSpan.textContent = entry.text;
+        chip.appendChild(idSpan);
+        chip.appendChild(textSpan);
+        elGlossStrip.appendChild(chip);
+      });
     }
 
     function normalizePinyin(py) {
@@ -822,6 +989,7 @@
       });
 
       elContent.appendChild(flow);
+      renderGlossStrip();
     }
 
     function render() {
@@ -839,6 +1007,8 @@
       }
 
       elRecallWrap.classList.remove("visible");
+      elGlossStrip.classList.remove("visible");
+      elGlossStrip.innerHTML = "";
       elRecallInput.value = "";
       elContent.innerHTML = "";
 
