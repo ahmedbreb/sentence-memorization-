@@ -101,7 +101,7 @@
     .header-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     .counter {
@@ -149,6 +149,11 @@
       font-weight: 600;
       cursor: pointer;
       touch-action: manipulation;
+    }
+
+    button.btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
     }
 
     button.btn-primary {
@@ -456,6 +461,7 @@
   <header>
     <div class="header-left">
       <strong style="font-size: 0.92rem;">Recall</strong>
+      <button class="btn" id="prevBtn" style="padding:4px 8px; font-size:0.78rem;" title="Previous Sentence">← Prev</button>
       <span class="counter" id="counter">1 / 1</span>
     </div>
     <div class="controls">
@@ -574,6 +580,7 @@
     let mistakeIndex = -1;
     let activeWordId = null;
 
+    const elPrevBtn = document.getElementById("prevBtn");
     const elCounter = document.getElementById("counter");
     const elModeBadge = document.getElementById("modeBadge");
     const elPeekBtn = document.getElementById("peekBtn");
@@ -612,6 +619,22 @@
     function saveSentences() {
       localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(sentences));
     }
+
+    function goToSentence(idx) {
+      if (idx < 0 || idx >= sentences.length) return;
+      currentIndex = idx;
+      mode = "preview";
+      progress = 0;
+      mistakeIndex = -1;
+      activeWordId = null;
+      elRecallInput.blur();
+      render();
+    }
+
+    elPrevBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      goToSentence(currentIndex - 1);
+    });
 
     function getActiveTokens(sentence) {
       return (sentence.tokens || []).filter(t => !t.isBreak);
@@ -804,6 +827,7 @@
     function render() {
       const sentence = sentences[currentIndex];
       elCounter.textContent = `${currentIndex + 1} / ${sentences.length}`;
+      elPrevBtn.disabled = sentences.length <= 1 || currentIndex === 0;
       elModeBadge.className = `badge ${mode}`;
 
       if (mode === "recall") {
@@ -869,12 +893,7 @@
           nextBtn.textContent = "Next Sentence";
           nextBtn.addEventListener("click", (e) => {
             e.stopPropagation();
-            currentIndex++;
-            mode = "preview";
-            progress = 0;
-            mistakeIndex = -1;
-            activeWordId = null;
-            render();
+            goToSentence(currentIndex + 1);
           });
           actions.appendChild(nextBtn);
           elContent.appendChild(actions);
@@ -987,15 +1006,10 @@
           throw new Error("Input must be a non-empty JSON array.");
         }
         sentences = parsed;
-        currentIndex = 0;
-        mode = "preview";
-        progress = 0;
-        mistakeIndex = -1;
-        activeWordId = null;
+        goToSentence(0);
         saveSentences();
         importModal.classList.remove("open");
         importTextarea.value = "";
-        render();
       } catch (err) {
         importError.textContent = "Invalid JSON: " + err.message;
       }
