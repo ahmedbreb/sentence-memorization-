@@ -403,7 +403,7 @@
       display: none;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     .recall-input-wrap.visible {
@@ -422,10 +422,32 @@
       text-align: center;
       outline: none;
       letter-spacing: 0.08em;
+      transition: border-color 0.15s ease;
     }
 
     #recallInput:focus {
       border-color: var(--accent);
+    }
+
+    #recallInput.wrong-flash {
+      border-color: var(--danger);
+      animation: shake 0.25s ease;
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+
+    .tries-status {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .tries-status.warn {
+      color: var(--danger);
     }
 
     .hint {
@@ -444,6 +466,10 @@
 
     .slot-placeholder.active {
       border-bottom-color: var(--accent);
+    }
+
+    .slot-placeholder.wrong-flash {
+      border-bottom-color: var(--danger);
     }
 
     .actions {
@@ -560,6 +586,7 @@
           enterkeyhint="done"
           placeholder="Type initial..."
         />
+        <div class="tries-status" id="triesStatus">3 tries left</div>
         <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
       </div>
     </div>
@@ -639,13 +666,16 @@
     const STORAGE_KEY_DATA = "zh_recall_sentences_v2";
     const STORAGE_KEY_SIZE = "zh_recall_size_v1";
     const STORAGE_KEY_GLOSS = "zh_recall_word_gloss_v1";
+    const MAX_ATTEMPTS = 3; // 1st try + 2 extra tries before showing mistakes
 
     let sentences = loadSentences();
     let currentIndex = 0;
     let mode = "preview"; // preview | recall | mistake | complete
     let progress = 0;
+    let attemptsLeft = MAX_ATTEMPTS;
     let mistakeIndex = -1;
     let activeWordId = null;
+    let wrongFlashTimer = null;
     let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
 
     const elPrevBtn = document.getElementById("prevBtn");
@@ -657,10 +687,9 @@
     const elGlossStrip = document.getElementById("glossStrip");
     const elRecallWrap = document.getElementById("recallWrap");
     const elRecallInput = document.getElementById("recallInput");
+    const elTriesStatus = document.getElementById("triesStatus");
     const elMain = document.getElementById("appMain");
 
-    // Only Chinese Hanzi characters require recall input.
-    // Punctuation (even without isBreak:true) and embedded English/numbers are displayed as-is and skipped.
     function isChineseChar(str) {
       return /^[\u4e00-\u9fff\u3400-\u4dbf]+$/.test((str || "").trim());
     }
@@ -691,7 +720,6 @@
       renderGlossStrip();
     });
 
-    // Size selector
     const sizeBtns = document.querySelectorAll(".size-btn");
     function applySize(size) {
       const valid = ["xs", "s", "m", "l"].includes(size) ? size : "xs";
@@ -727,6 +755,7 @@
       currentIndex = idx;
       mode = "preview";
       progress = 0;
+      attemptsLeft = MAX_ATTEMPTS;
       mistakeIndex = -1;
       activeWordId = null;
       elRecallInput.blur();
@@ -831,6 +860,13 @@
       });
     }
 
+    function renderTriesStatus() {
+      elTriesStatus.textContent = attemptsLeft === 1
+        ? "Last try before mistake review"
+        : `${attemptsLeft} tries left`;
+      elTriesStatus.classList.toggle("warn", attemptsLeft === 1);
+    }
+
     function normalizePinyin(py) {
       return (py || "")
         .normalize("NFD")
@@ -907,7 +943,6 @@
 
         group.tokens.forEach(tok => {
           if (!isRecallableToken(tok)) {
-            // Embedded English word, number, or non-Chinese symbol — display as-is
             const span = document.createElement("span");
             span.className = "inline-latin";
             span.textContent = tok.char;
@@ -978,7 +1013,7 @@
       return wrap;
     }
 
-    function renderRecallSlots() {
+    function renderRecallSlots(flashWrong = false) {
       const sentence = sentences[currentIndex];
       elContent.innerHTML = "";
 
@@ -1003,7 +1038,6 @@
 
         group.tokens.forEach(tok => {
           if (!isRecallableToken(tok)) {
-            // Show embedded English words / non-Chinese text directly as-is
             const span = document.createElement("span");
             span.className = "inline-latin";
             span.textContent = tok.char;
@@ -1020,8 +1054,12 @@
             cb.appendChild(hz);
             charsWrap.appendChild(cb);
           } else {
+            const isActive = activeCounter === progress;
             const slot = document.createElement("span");
-            slot.className = "slot-placeholder" + (activeCounter === progress ? " active" : "");
+            slot.className =
+              "slot-placeholder" +
+              (isActive ? " active" : "") +
+              (isActive && flashWrong ? " wrong-flash" : "");
             charsWrap.appendChild(slot);
           }
           activeCounter++;
@@ -1032,6 +1070,7 @@
       });
 
       elContent.appendChild(flow);
+      renderTriesStatus();
       renderGlossStrip();
     }
 
@@ -1045,7 +1084,7 @@
         elModeBadge.textContent = "Recall";
         elPeekBtn.style.display = "inline-block";
         elRecallWrap.classList.add("visible");
-        renderRecallSlots();
+        renderRecallSlots(false);
         return;
       }
 
@@ -1114,6 +1153,26 @@
       }
     }
 
+    function handleWrongAttempt(idx) {
+      attemptsLeft -= 1;
+      elRecallInput.value = "";
+
+      if (attemptsLeft > 0) {
+        clearTimeout(wrongFlashTimer);
+        elRecallInput.classList.remove("wrong-flash");
+        void elRecallInput.offsetWidth;
+        elRecallInput.classList.add("wrong-flash");
+        renderRecallSlots(true);
+        wrongFlashTimer = setTimeout(() => {
+          elRecallInput.classList.remove("wrong-flash");
+          if (mode === "recall") renderRecallSlots(false);
+        }, 320);
+        return;
+      }
+
+      triggerMistake(idx);
+    }
+
     elRecallInput.addEventListener("input", () => {
       if (mode !== "recall") return;
       const sentence = sentences[currentIndex];
@@ -1127,7 +1186,7 @@
 
       if (val.length < expected.length) {
         if (!expected.startsWith(val)) {
-          triggerMistake(progress);
+          handleWrongAttempt(progress);
         }
         return;
       }
@@ -1140,10 +1199,10 @@
           elRecallInput.blur();
           render();
         } else {
-          renderRecallSlots();
+          renderRecallSlots(false);
         }
       } else {
-        triggerMistake(progress);
+        handleWrongAttempt(progress);
       }
     });
 
@@ -1151,9 +1210,11 @@
       const sentence = sentences[currentIndex];
       const activeTokens = getActiveTokens(sentence);
       progress = 0;
+      attemptsLeft = MAX_ATTEMPTS;
       mistakeIndex = -1;
       activeWordId = null;
       elRecallInput.value = "";
+      elRecallInput.classList.remove("wrong-flash");
 
       if (activeTokens.length === 0) {
         mode = "complete";
@@ -1170,6 +1231,7 @@
       mistakeIndex = idx;
       mode = "mistake";
       elRecallInput.value = "";
+      elRecallInput.classList.remove("wrong-flash");
       elRecallInput.blur();
       render();
     }
