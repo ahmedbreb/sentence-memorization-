@@ -586,7 +586,7 @@
           enterkeyhint="done"
           placeholder="Type initial..."
         />
-        <div class="tries-status" id="triesStatus">3 tries left</div>
+        <div class="tries-status" id="triesStatus">3 tries left for this character</div>
         <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
       </div>
     </div>
@@ -666,7 +666,7 @@
     const STORAGE_KEY_DATA = "zh_recall_sentences_v2";
     const STORAGE_KEY_SIZE = "zh_recall_size_v1";
     const STORAGE_KEY_GLOSS = "zh_recall_word_gloss_v1";
-    const MAX_ATTEMPTS = 3; // 1st try + 2 extra tries before showing mistakes
+    const MAX_ATTEMPTS = 3; // Resets to 3 after each correct character
 
     let sentences = loadSentences();
     let currentIndex = 0;
@@ -862,8 +862,8 @@
 
     function renderTriesStatus() {
       elTriesStatus.textContent = attemptsLeft === 1
-        ? "Last try before mistake review"
-        : `${attemptsLeft} tries left`;
+        ? "Last try on this character"
+        : `${attemptsLeft} tries left for this character`;
       elTriesStatus.classList.toggle("warn", attemptsLeft === 1);
     }
 
@@ -1194,6 +1194,7 @@
       if (val === expected) {
         elRecallInput.value = "";
         progress++;
+        attemptsLeft = MAX_ATTEMPTS; // Reset attempts for the next character
         if (progress >= activeTokens.length) {
           mode = "complete";
           elRecallInput.blur();
