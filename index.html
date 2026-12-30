@@ -162,6 +162,12 @@
       color: var(--success);
     }
 
+    button.btn.toggle-accent {
+      background: rgba(88, 166, 255, 0.18);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
     button.btn-primary {
       background: var(--accent);
       color: #0d1117;
@@ -212,6 +218,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-wrap: wrap;
     }
 
     .badge {
@@ -271,10 +278,11 @@
       padding: 0;
     }
 
-    .char-box.mistake-char .hanzi {
+    .char-box.mistake-char .hanzi,
+    .char-box.revealed-miss .hanzi {
       color: var(--danger) !important;
-      text-decoration: underline;
-      text-decoration-thickness: 2px;
+      border-bottom: 2px solid var(--danger);
+      padding-bottom: 1px;
     }
 
     .pinyin {
@@ -568,6 +576,7 @@
       <div class="card-top">
         <span class="badge preview" id="modeBadge">Preview</span>
         <div class="card-top-actions">
+          <button class="btn" id="softRetryBtn" style="padding:4px 9px; font-size:0.75rem;" aria-pressed="true">Soft Retry: On</button>
           <button class="btn" id="glossToggleBtn" style="padding:4px 9px; font-size:0.75rem;" aria-pressed="false">Word Gloss: Off</button>
           <button class="btn" id="peekBtn" style="display:none; padding:4px 9px; font-size:0.75rem;">Show Sentence</button>
         </div>
@@ -666,7 +675,8 @@
     const STORAGE_KEY_DATA = "zh_recall_sentences_v2";
     const STORAGE_KEY_SIZE = "zh_recall_size_v1";
     const STORAGE_KEY_GLOSS = "zh_recall_word_gloss_v1";
-    const MAX_ATTEMPTS = 3; // Resets to 3 after each correct character
+    const STORAGE_KEY_SOFT_RETRY = "zh_recall_soft_retry_v1";
+    const MAX_ATTEMPTS = 3;
 
     let sentences = loadSentences();
     let currentIndex = 0;
@@ -674,13 +684,18 @@
     let progress = 0;
     let attemptsLeft = MAX_ATTEMPTS;
     let mistakeIndex = -1;
+    let revealedMisses = new Set(); // Per-run only; cleared on every startRecall()
     let activeWordId = null;
     let wrongFlashTimer = null;
+
     let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
+    // Default ON unless explicitly set to "0"
+    let softRetry = localStorage.getItem(STORAGE_KEY_SOFT_RETRY) !== "0";
 
     const elPrevBtn = document.getElementById("prevBtn");
     const elCounter = document.getElementById("counter");
     const elModeBadge = document.getElementById("modeBadge");
+    const elSoftRetryBtn = document.getElementById("softRetryBtn");
     const elGlossToggleBtn = document.getElementById("glossToggleBtn");
     const elPeekBtn = document.getElementById("peekBtn");
     const elContent = document.getElementById("contentArea");
@@ -704,6 +719,23 @@
     function isClausePunctuation(ch) {
       return /^[，。？！；、：,.;:!?“”‘’"'（）()《》【】—…·\-\s]+$/.test((ch || "").trim());
     }
+
+    function syncSoftRetryButton() {
+      elSoftRetryBtn.textContent = softRetry ? "Soft Retry: On" : "Soft Retry: Off";
+      elSoftRetryBtn.setAttribute("aria-pressed", String(softRetry));
+      elSoftRetryBtn.classList.toggle("toggle-accent", softRetry);
+    }
+    syncSoftRetryButton();
+
+    elSoftRetryBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      softRetry = !softRetry;
+      localStorage.setItem(STORAGE_KEY_SOFT_RETRY, softRetry ? "1" : "0");
+      syncSoftRetryButton();
+      if (mode === "recall") {
+        renderRecallSlots(false);
+      }
+    });
 
     function syncGlossButton() {
       elGlossToggleBtn.textContent = showWordGloss ? "Word Gloss: On" : "Word Gloss: Off";
@@ -757,6 +789,7 @@
       progress = 0;
       attemptsLeft = MAX_ATTEMPTS;
       mistakeIndex = -1;
+      revealedMisses.clear();
       activeWordId = null;
       elRecallInput.blur();
       render();
@@ -861,9 +894,14 @@
     }
 
     function renderTriesStatus() {
-      elTriesStatus.textContent = attemptsLeft === 1
+      const base = attemptsLeft === 1
         ? "Last try on this character"
         : `${attemptsLeft} tries left for this character`;
+      if (softRetry && revealedMisses.size > 0) {
+        elTriesStatus.textContent = `${base} · ${revealedMisses.size} underlined this run`;
+      } else {
+        elTriesStatus.textContent = base;
+      }
       elTriesStatus.classList.toggle("warn", attemptsLeft === 1);
     }
 
@@ -950,8 +988,12 @@
             return;
           }
 
+          const isMissedInRun = revealedMisses.has(activeCounter);
           const cb = document.createElement("div");
-          cb.className = "char-box" + (showMistake && activeCounter === mistakeIndex ? " mistake-char" : "");
+          cb.className =
+            "char-box" +
+            (showMistake && activeCounter === mistakeIndex ? " mistake-char" : "") +
+            (isMissedInRun ? " revealed-miss" : "");
           activeCounter++;
 
           const py = document.createElement("span");
@@ -1047,7 +1089,7 @@
 
           if (activeCounter < progress) {
             const cb = document.createElement("div");
-            cb.className = "char-box";
+            cb.className = "char-box" + (revealedMisses.has(activeCounter) ? " revealed-miss" : "");
             const hz = document.createElement("span");
             hz.className = `hanzi t${tok.tone || 5}`;
             hz.textContent = tok.char;
@@ -1081,7 +1123,7 @@
       elModeBadge.className = `badge ${mode}`;
 
       if (mode === "recall") {
-        elModeBadge.textContent = "Recall";
+        elModeBadge.textContent = softRetry ? "Recall · Soft" : "Recall · Strict";
         elPeekBtn.style.display = "inline-block";
         elRecallWrap.classList.add("visible");
         renderRecallSlots(false);
@@ -1127,14 +1169,14 @@
       }
 
       if (mode === "complete") {
-        elModeBadge.textContent = "Complete";
+        elModeBadge.textContent = revealedMisses.size > 0 ? "Complete (with hints)" : "Complete";
         elPeekBtn.style.display = "none";
         elContent.appendChild(renderFullSentence(sentence, false));
 
         const hint = document.createElement("div");
         hint.className = "hint";
         hint.style.marginTop = "14px";
-        hint.textContent = "Tap anywhere to reset this sentence.";
+        hint.textContent = "Tap anywhere to reset this sentence cleanly.";
         elContent.appendChild(hint);
 
         if (currentIndex < sentences.length - 1) {
@@ -1170,6 +1212,22 @@
         return;
       }
 
+      if (softRetry) {
+        // Reveal this character with a red underline for THIS run only, then move on
+        revealedMisses.add(idx);
+        progress++;
+        attemptsLeft = MAX_ATTEMPTS;
+        const activeTokens = getActiveTokens(sentences[currentIndex]);
+        if (progress >= activeTokens.length) {
+          mode = "complete";
+          elRecallInput.blur();
+          render();
+        } else {
+          renderRecallSlots(false);
+        }
+        return;
+      }
+
       triggerMistake(idx);
     }
 
@@ -1194,7 +1252,7 @@
       if (val === expected) {
         elRecallInput.value = "";
         progress++;
-        attemptsLeft = MAX_ATTEMPTS; // Reset attempts for the next character
+        attemptsLeft = MAX_ATTEMPTS;
         if (progress >= activeTokens.length) {
           mode = "complete";
           elRecallInput.blur();
@@ -1213,6 +1271,7 @@
       progress = 0;
       attemptsLeft = MAX_ATTEMPTS;
       mistakeIndex = -1;
+      revealedMisses.clear(); // Always start clean on a new attempt
       activeWordId = null;
       elRecallInput.value = "";
       elRecallInput.classList.remove("wrong-flash");
