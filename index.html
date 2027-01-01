@@ -101,13 +101,27 @@
     .header-left {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      flex-wrap: wrap;
     }
 
     .counter {
       font-size: 0.85rem;
       color: var(--muted);
       font-weight: 600;
+      padding: 0 2px;
+    }
+
+    .jump-select {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      max-width: 110px;
+      cursor: pointer;
     }
 
     .controls {
@@ -558,6 +572,8 @@
       <strong style="font-size: 0.92rem;">Recall</strong>
       <button class="btn" id="prevBtn" style="padding:4px 8px; font-size:0.78rem;" title="Previous Sentence">← Prev</button>
       <span class="counter" id="counter">1 / 1</span>
+      <button class="btn" id="nextBtn" style="padding:4px 8px; font-size:0.78rem;" title="Next Sentence">Next →</button>
+      <select class="jump-select" id="jumpSelect" title="Jump to sentence" aria-label="Jump to sentence"></select>
     </div>
     <div class="controls">
       <div class="size-group" id="sizeGroup">
@@ -672,13 +688,16 @@
     ];
 
     const STORAGE_KEY_DATA = "zh_recall_sentences_v2";
+    const STORAGE_KEY_INDEX = "zh_recall_current_index_v1";
+    const STORAGE_KEY_DONE = "zh_recall_completed_indices_v1";
     const STORAGE_KEY_SIZE = "zh_recall_size_v1";
     const STORAGE_KEY_GLOSS = "zh_recall_word_gloss_v1";
     const STORAGE_KEY_SOFT_RETRY = "zh_recall_soft_retry_v1";
     const MAX_ATTEMPTS = 3;
 
     let sentences = loadSentences();
-    let currentIndex = 0;
+    let completedIndices = loadCompletedIndices();
+    let currentIndex = loadSavedIndex(sentences.length);
     let mode = "preview"; // preview | recall | mistake | complete
     let progress = 0;
     let attemptsLeft = MAX_ATTEMPTS;
@@ -688,10 +707,11 @@
     let wrongFlashTimer = null;
 
     let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
-    // Default ON unless explicitly set to "0"
     let softRetry = localStorage.getItem(STORAGE_KEY_SOFT_RETRY) !== "0";
 
     const elPrevBtn = document.getElementById("prevBtn");
+    const elNextBtn = document.getElementById("nextBtn");
+    const elJumpSelect = document.getElementById("jumpSelect");
     const elCounter = document.getElementById("counter");
     const elModeBadge = document.getElementById("modeBadge");
     const elSoftRetryBtn = document.getElementById("softRetryBtn");
@@ -717,6 +737,43 @@
 
     function isClausePunctuation(ch) {
       return /^[，。？！；、：,.;:!?“”‘’"'（）()《》【】—…·\-\s]+$/.test((ch || "").trim());
+    }
+
+    function loadSavedIndex(len) {
+      try {
+        const raw = Number(localStorage.getItem(STORAGE_KEY_INDEX));
+        if (Number.isInteger(raw) && raw >= 0 && raw < len) return raw;
+      } catch (e) {}
+      return 0;
+    }
+
+    function saveIndex(idx) {
+      localStorage.setItem(STORAGE_KEY_INDEX, String(idx));
+    }
+
+    function loadCompletedIndices() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_DONE) || "[]");
+        if (Array.isArray(raw)) return new Set(raw.filter(n => Number.isInteger(n) && n >= 0));
+      } catch (e) {}
+      return new Set();
+    }
+
+    function saveCompletedIndices() {
+      localStorage.setItem(STORAGE_KEY_DONE, JSON.stringify(Array.from(completedIndices)));
+    }
+
+    function rebuildJumpSelect() {
+      elJumpSelect.innerHTML = "";
+      sentences.forEach((s, i) => {
+        const opt = document.createElement("option");
+        const label = (s.clauseText || "").replace(/\s+/g, "").slice(0, 8) || `Sentence ${i + 1}`;
+        const doneMark = completedIndices.has(i) ? "✓ " : "";
+        opt.value = String(i);
+        opt.textContent = `${doneMark}${i + 1}. ${label}`;
+        elJumpSelect.appendChild(opt);
+      });
+      elJumpSelect.value = String(currentIndex);
     }
 
     function syncSoftRetryButton() {
@@ -784,6 +841,7 @@
     function goToSentence(idx) {
       if (idx < 0 || idx >= sentences.length) return;
       currentIndex = idx;
+      saveIndex(currentIndex);
       mode = "preview";
       progress = 0;
       attemptsLeft = MAX_ATTEMPTS;
@@ -791,12 +849,24 @@
       revealedMisses.clear();
       activeWordId = null;
       elRecallInput.blur();
+      rebuildJumpSelect();
       render();
     }
 
     elPrevBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       goToSentence(currentIndex - 1);
+    });
+
+    elNextBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      goToSentence(currentIndex + 1);
+    });
+
+    elJumpSelect.addEventListener("change", (e) => {
+      e.stopPropagation();
+      const target = Number(elJumpSelect.value);
+      if (Number.isInteger(target)) goToSentence(target);
     });
 
     function getActiveTokens(sentence) {
@@ -1115,10 +1185,18 @@
       renderGlossStrip();
     }
 
+    function markCompleted() {
+      completedIndices.add(currentIndex);
+      saveCompletedIndices();
+      rebuildJumpSelect();
+    }
+
     function render() {
       const sentence = sentences[currentIndex];
       elCounter.textContent = `${currentIndex + 1} / ${sentences.length}`;
       elPrevBtn.disabled = sentences.length <= 1 || currentIndex === 0;
+      elNextBtn.disabled = sentences.length <= 1 || currentIndex >= sentences.length - 1;
+      elJumpSelect.value = String(currentIndex);
       elModeBadge.className = `badge ${mode}`;
 
       if (mode === "recall") {
@@ -1136,7 +1214,7 @@
       elContent.innerHTML = "";
 
       if (mode === "preview") {
-        elModeBadge.textContent = "Preview";
+        elModeBadge.textContent = completedIndices.has(currentIndex) ? "Preview · Done" : "Preview";
         elPeekBtn.style.display = "none";
         elContent.appendChild(renderFullSentence(sentence, false));
 
@@ -1212,13 +1290,13 @@
       }
 
       if (softRetry) {
-        // Reveal this character with a red underline for THIS run only, then move on
         revealedMisses.add(idx);
         progress++;
         attemptsLeft = MAX_ATTEMPTS;
         const activeTokens = getActiveTokens(sentences[currentIndex]);
         if (progress >= activeTokens.length) {
           mode = "complete";
+          markCompleted();
           elRecallInput.blur();
           render();
         } else {
@@ -1254,6 +1332,7 @@
         attemptsLeft = MAX_ATTEMPTS;
         if (progress >= activeTokens.length) {
           mode = "complete";
+          markCompleted();
           elRecallInput.blur();
           render();
         } else {
@@ -1270,13 +1349,14 @@
       progress = 0;
       attemptsLeft = MAX_ATTEMPTS;
       mistakeIndex = -1;
-      revealedMisses.clear(); // Always start clean on a new attempt
+      revealedMisses.clear();
       activeWordId = null;
       elRecallInput.value = "";
       elRecallInput.classList.remove("wrong-flash");
 
       if (activeTokens.length === 0) {
         mode = "complete";
+        markCompleted();
         render();
         return;
       }
@@ -1349,8 +1429,10 @@
           throw new Error("Input must be a non-empty JSON array.");
         }
         sentences = parsed;
-        goToSentence(0);
+        completedIndices.clear();
+        saveCompletedIndices();
         saveSentences();
+        goToSentence(0);
         importModal.classList.remove("open");
         importTextarea.value = "";
       } catch (err) {
@@ -1358,6 +1440,7 @@
       }
     });
 
+    rebuildJumpSelect();
     render();
   </script>
 </body>
