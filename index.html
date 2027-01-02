@@ -273,6 +273,29 @@
     .badge.mistake { color: var(--danger); }
     .badge.complete { color: var(--success); }
 
+    .blind-mask {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 28px 14px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      background: rgba(13, 17, 23, 0.55);
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .blind-mask .blind-emoji {
+      font-size: 2rem;
+      line-height: 1;
+    }
+
+    .blind-mask .blind-text {
+      font-size: 0.85rem;
+    }
+
     .sentence-flow {
       display: flex;
       flex-wrap: wrap;
@@ -450,8 +473,8 @@
     .t4 { color: var(--tone-4); }
     .t5 { color: var(--tone-5); }
 
-    .recall-input-wrap {
-      display: none;
+    .bottom-dock {
+      display: flex;
       flex-direction: column;
       align-items: center;
       gap: 6px;
@@ -459,6 +482,14 @@
       padding: 8px 12px 10px;
       background: rgba(13, 17, 23, 0.96);
       border-top: 1px solid var(--border);
+    }
+
+    .recall-input-wrap {
+      width: 100%;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
     }
 
     .recall-input-wrap.visible {
@@ -510,6 +541,32 @@
       font-size: 0.76rem;
       color: var(--muted);
       text-align: center;
+    }
+
+    .bottom-bar {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .blind-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 1.15rem;
+      line-height: 1.1;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .blind-btn.active {
+      background: rgba(210, 153, 34, 0.2);
+      border-color: var(--tone-3);
     }
 
     .slot-placeholder {
@@ -639,18 +696,24 @@
     </div>
   </main>
 
-  <div class="recall-input-wrap" id="recallWrap">
-    <input
-      id="recallInput"
-      type="text"
-      autocomplete="off"
-      autocapitalize="none"
-      spellcheck="false"
-      enterkeyhint="done"
-      placeholder="Type initial..."
-    />
-    <div class="tries-status" id="triesStatus">3 tries left for this character</div>
-    <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
+  <div class="bottom-dock" id="bottomDock">
+    <div class="recall-input-wrap" id="recallWrap">
+      <input
+        id="recallInput"
+        type="text"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        enterkeyhint="done"
+        placeholder="Type initial..."
+      />
+      <div class="tries-status" id="triesStatus">3 tries left for this character</div>
+      <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
+    </div>
+
+    <div class="bottom-bar">
+      <button class="blind-btn" id="blindBtn" type="button" aria-pressed="false" aria-label="Hide all content" title="Hide / show all content">👁</button>
+    </div>
   </div>
 
   <!-- Import Modal -->
@@ -742,6 +805,7 @@
     let revealedMisses = new Set(); // Per-run only; cleared on every startRecall()
     let activeWordId = null;
     let wrongFlashTimer = null;
+    let contentHidden = false;
 
     let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
     let softRetry = localStorage.getItem(STORAGE_KEY_SOFT_RETRY) !== "0";
@@ -759,6 +823,7 @@
     const elRecallWrap = document.getElementById("recallWrap");
     const elRecallInput = document.getElementById("recallInput");
     const elTriesStatus = document.getElementById("triesStatus");
+    const elBlindBtn = document.getElementById("blindBtn");
     const elMain = document.getElementById("appMain");
 
     function syncVisualHeight() {
@@ -778,9 +843,41 @@
     }
     syncVisualHeight();
 
+    function syncBlindButton() {
+      elBlindBtn.textContent = contentHidden ? "🙈" : "👁";
+      elBlindBtn.classList.toggle("active", contentHidden);
+      elBlindBtn.setAttribute("aria-pressed", String(contentHidden));
+      elBlindBtn.setAttribute("aria-label", contentHidden ? "Show all content" : "Hide all content");
+    }
+
+    function renderBlindMask() {
+      elContent.innerHTML = "";
+      elGlossStrip.classList.remove("visible");
+      elGlossStrip.innerHTML = "";
+
+      const mask = document.createElement("div");
+      mask.className = "blind-mask";
+      mask.innerHTML = `
+        <div class="blind-emoji">🙈</div>
+        <div class="blind-text">Content hidden — memorize in your mind, then tap 🙈 to show everything again.</div>
+      `;
+      elContent.appendChild(mask);
+    }
+
+    elBlindBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      contentHidden = !contentHidden;
+      syncBlindButton();
+      if (contentHidden) {
+        renderBlindMask();
+      } else {
+        render();
+        if (mode === "recall") elRecallInput.focus();
+      }
+    });
+
     function ensureActiveSlotVisible() {
-      if (mode !== "recall") return;
-      // Short sentence fits completely inside main — never scroll or nudge it
+      if (mode !== "recall" || contentHidden) return;
       if (elMain.scrollHeight <= elMain.clientHeight + 2) return;
 
       const active = elContent.querySelector(".slot-placeholder.active");
@@ -860,7 +957,7 @@
       softRetry = !softRetry;
       localStorage.setItem(STORAGE_KEY_SOFT_RETRY, softRetry ? "1" : "0");
       syncSoftRetryButton();
-      if (mode === "recall") {
+      if (mode === "recall" && !contentHidden) {
         renderRecallSlots(false);
       }
     });
@@ -877,7 +974,7 @@
       showWordGloss = !showWordGloss;
       localStorage.setItem(STORAGE_KEY_GLOSS, showWordGloss ? "1" : "0");
       syncGlossButton();
-      renderGlossStrip();
+      if (!contentHidden) renderGlossStrip();
     });
 
     const sizeBtns = document.querySelectorAll(".size-btn");
@@ -920,6 +1017,8 @@
       mistakeIndex = -1;
       revealedMisses.clear();
       activeWordId = null;
+      contentHidden = false;
+      syncBlindButton();
       elMain.scrollTop = 0;
       elRecallInput.blur();
       rebuildJumpSelect();
@@ -1000,7 +1099,7 @@
     }
 
     function renderGlossStrip() {
-      if (!showWordGloss || mode !== "recall") {
+      if (!showWordGloss || mode !== "recall" || contentHidden) {
         elGlossStrip.classList.remove("visible");
         elGlossStrip.innerHTML = "";
         return;
@@ -1198,6 +1297,12 @@
     }
 
     function renderRecallSlots(flashWrong = false) {
+      if (contentHidden) {
+        renderBlindMask();
+        renderTriesStatus();
+        return;
+      }
+
       const sentence = sentences[currentIndex];
       const prevScrollTop = elMain.scrollTop;
       elContent.innerHTML = "";
@@ -1285,19 +1390,31 @@
         elModeBadge.textContent = softRetry ? "Recall · Soft" : "Recall · Strict";
         elPeekBtn.style.display = "inline-block";
         elRecallWrap.classList.add("visible");
-        renderRecallSlots(false);
+        if (contentHidden) {
+          renderBlindMask();
+          renderTriesStatus();
+        } else {
+          renderRecallSlots(false);
+        }
         return;
       }
 
       elRecallWrap.classList.remove("visible");
+      elRecallInput.value = "";
+      elPeekBtn.style.display = "none";
+
+      if (contentHidden) {
+        elModeBadge.textContent = "Hidden";
+        renderBlindMask();
+        return;
+      }
+
       elGlossStrip.classList.remove("visible");
       elGlossStrip.innerHTML = "";
-      elRecallInput.value = "";
       elContent.innerHTML = "";
 
       if (mode === "preview") {
         elModeBadge.textContent = completedIndices.has(currentIndex) ? "Preview · Done" : "Preview";
-        elPeekBtn.style.display = "none";
         elContent.appendChild(renderFullSentence(sentence, false));
 
         const actions = document.createElement("div");
@@ -1316,7 +1433,6 @@
 
       if (mode === "mistake") {
         elModeBadge.textContent = "Mistake — Tap anywhere to retry";
-        elPeekBtn.style.display = "none";
         elContent.appendChild(renderFullSentence(sentence, true));
 
         const hint = document.createElement("div");
@@ -1329,7 +1445,6 @@
 
       if (mode === "complete") {
         elModeBadge.textContent = revealedMisses.size > 0 ? "Complete (with hints)" : "Complete";
-        elPeekBtn.style.display = "none";
         elContent.appendChild(renderFullSentence(sentence, false));
 
         const hint = document.createElement("div");
@@ -1438,6 +1553,8 @@
       mistakeIndex = -1;
       revealedMisses.clear();
       activeWordId = null;
+      contentHidden = false;
+      syncBlindButton();
       elMain.scrollTop = 0;
       elRecallInput.value = "";
       elRecallInput.classList.remove("wrong-flash");
@@ -1464,6 +1581,7 @@
     }
 
     elMain.addEventListener("click", () => {
+      if (contentHidden) return;
       if (mode === "mistake" || mode === "complete") {
         startRecall();
       }
@@ -1471,6 +1589,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (document.getElementById("importModal").classList.contains("open")) return;
+      if (contentHidden) return;
       if (mode === "preview" && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         startRecall();
@@ -1481,6 +1600,8 @@
 
     elPeekBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      contentHidden = false;
+      syncBlindButton();
       mode = "preview";
       elRecallInput.blur();
       render();
@@ -1529,6 +1650,7 @@
     });
 
     rebuildJumpSelect();
+    syncBlindButton();
     render();
   </script>
 </body>
