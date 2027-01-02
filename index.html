@@ -80,15 +80,15 @@
       background: radial-gradient(circle at top, #161d29 0%, var(--bg) 62%);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-      min-height: 100dvh;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
+      overflow: hidden;
       user-select: none;
     }
 
     header {
-      position: sticky;
-      top: 0;
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -205,20 +205,22 @@
 
     main {
       flex: 1;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 16px 12px calc(36px + var(--kb-inset));
+      padding: 16px 12px 24px;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
       cursor: default;
     }
 
     body.is-recalling main {
       justify-content: flex-start;
       padding-top: 8px;
-      padding-bottom: calc(16px + var(--kb-inset));
+      padding-bottom: 12px;
     }
 
     .card {
@@ -288,7 +290,6 @@
     body.is-recalling .sentence-flow {
       row-gap: 8px;
       margin-bottom: 10px;
-      scroll-margin-top: 64px;
     }
 
     .word-group {
@@ -456,11 +457,8 @@
       flex-direction: column;
       align-items: center;
       gap: 6px;
-      position: sticky;
-      bottom: 0;
-      background: linear-gradient(to top, var(--surface) 78%, rgba(22, 27, 34, 0));
-      padding-top: 8px;
-      z-index: 20;
+      flex-shrink: 0;
+      padding: 6px 12px 8px;
     }
 
     .recall-input-wrap.visible {
@@ -501,6 +499,7 @@
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--muted);
+      min-height: 1.1rem;
     }
 
     .tries-status.warn {
@@ -519,7 +518,6 @@
       height: calc(var(--hanzi-size) * 1.1);
       border-bottom: 2px dashed var(--border);
       margin: 0 2px;
-      scroll-margin: 90px;
     }
 
     .slot-placeholder.active {
@@ -638,22 +636,22 @@
 
       <div id="contentArea"></div>
       <div class="gloss-strip" id="glossStrip" aria-live="polite"></div>
-
-      <div class="recall-input-wrap" id="recallWrap">
-        <input
-          id="recallInput"
-          type="text"
-          autocomplete="off"
-          autocapitalize="none"
-          spellcheck="false"
-          enterkeyhint="done"
-          placeholder="Type initial..."
-        />
-        <div class="tries-status" id="triesStatus">3 tries left for this character</div>
-        <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
-      </div>
     </div>
   </main>
+
+  <div class="recall-input-wrap" id="recallWrap">
+    <input
+      id="recallInput"
+      type="text"
+      autocomplete="off"
+      autocapitalize="none"
+      spellcheck="false"
+      enterkeyhint="done"
+      placeholder="Type initial..."
+    />
+    <div class="tries-status" id="triesStatus">3 tries left for this character</div>
+    <div class="hint">Chinese characters only — punctuation &amp; English words are skipped automatically</div>
+  </div>
 
   <!-- Import Modal -->
   <div class="modal-backdrop" id="importModal">
@@ -744,6 +742,7 @@
     let revealedMisses = new Set(); // Per-run only; cleared on every startRecall()
     let activeWordId = null;
     let wrongFlashTimer = null;
+    let lastScrolledSlotTop = null;
 
     let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
     let softRetry = localStorage.getItem(STORAGE_KEY_SOFT_RETRY) !== "0";
@@ -763,27 +762,41 @@
     const elTriesStatus = document.getElementById("triesStatus");
     const elMain = document.getElementById("appMain");
 
-    function syncViewportKeyboardInset() {
+    function syncVisualHeight() {
       const vv = window.visualViewport;
-      if (!vv) return;
-      const occluded = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
-      document.documentElement.style.setProperty("--kb-inset", `${occluded}px`);
+      if (!vv) {
+        document.body.style.height = "100dvh";
+        return;
+      }
+      document.body.style.height = `${Math.round(vv.height)}px`;
+      document.body.style.transform = `translateY(${Math.round(vv.offsetTop)}px)`;
     }
 
     if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", syncViewportKeyboardInset);
-      window.visualViewport.addEventListener("scroll", syncViewportKeyboardInset);
+      window.visualViewport.addEventListener("resize", syncVisualHeight);
+      window.visualViewport.addEventListener("scroll", syncVisualHeight);
     }
-    syncViewportKeyboardInset();
+    syncVisualHeight();
 
-    function scrollActiveSlotIntoView() {
+    function ensureActiveSlotVisible(force = false) {
       if (mode !== "recall") return;
-      requestAnimationFrame(() => {
-        const active = elContent.querySelector(".slot-placeholder.active");
-        if (active) {
-          active.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-        }
-      });
+      const active = elContent.querySelector(".slot-placeholder.active");
+      if (!active) return;
+
+      const mainRect = elMain.getBoundingClientRect();
+      const slotRect = active.getBoundingClientRect();
+      const topDelta = Math.round(slotRect.top - mainRect.top);
+
+      if (!force && lastScrolledSlotTop !== null && Math.abs(topDelta - lastScrolledSlotTop) < 12) {
+        return;
+      }
+
+      const outOfView = slotRect.top < mainRect.top + 8 || slotRect.bottom > mainRect.bottom - 8;
+      if (force || outOfView) {
+        const targetScrollTop = elMain.scrollTop + slotRect.top - mainRect.top - Math.round(mainRect.height * 0.25);
+        elMain.scrollTo({ top: Math.max(0, targetScrollTop), behavior: "auto" });
+        lastScrolledSlotTop = Math.round(active.getBoundingClientRect().top - mainRect.top);
+      }
     }
 
     function isChineseChar(str) {
@@ -876,6 +889,7 @@
       document.body.setAttribute("data-size", valid);
       localStorage.setItem(STORAGE_KEY_SIZE, valid);
       sizeBtns.forEach(b => b.classList.toggle("active", b.dataset.size === valid));
+      lastScrolledSlotTop = null;
     }
     sizeBtns.forEach(btn => {
       btn.addEventListener("click", (e) => {
@@ -910,6 +924,8 @@
       mistakeIndex = -1;
       revealedMisses.clear();
       activeWordId = null;
+      lastScrolledSlotTop = null;
+      elMain.scrollTop = 0;
       elRecallInput.blur();
       rebuildJumpSelect();
       render();
@@ -1188,6 +1204,7 @@
 
     function renderRecallSlots(flashWrong = false) {
       const sentence = sentences[currentIndex];
+      const prevScrollTop = elMain.scrollTop;
       elContent.innerHTML = "";
 
       const flow = document.createElement("div");
@@ -1245,7 +1262,10 @@
       elContent.appendChild(flow);
       renderTriesStatus();
       renderGlossStrip();
-      scrollActiveSlotIntoView();
+
+      // Preserve current scroll position so typing never causes bounce
+      elMain.scrollTop = prevScrollTop;
+      ensureActiveSlotVisible(false);
     }
 
     function markCompleted() {
@@ -1408,8 +1428,8 @@
     });
 
     elRecallInput.addEventListener("focus", () => {
-      syncViewportKeyboardInset();
-      setTimeout(scrollActiveSlotIntoView, 180);
+      syncVisualHeight();
+      setTimeout(() => ensureActiveSlotVisible(true), 120);
     });
 
     function startRecall() {
@@ -1420,6 +1440,8 @@
       mistakeIndex = -1;
       revealedMisses.clear();
       activeWordId = null;
+      lastScrolledSlotTop = null;
+      elMain.scrollTop = 0;
       elRecallInput.value = "";
       elRecallInput.classList.remove("wrong-flash");
 
