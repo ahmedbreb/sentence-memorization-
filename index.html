@@ -546,10 +546,22 @@
     .bottom-bar {
       width: 100%;
       max-width: 760px;
-      display: flex;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
       align-items: center;
-      justify-content: center;
       gap: 10px;
+    }
+
+    .bottom-bar-center {
+      grid-column: 2;
+      display: flex;
+      justify-content: center;
+    }
+
+    .bottom-bar-right {
+      grid-column: 3;
+      display: flex;
+      justify-content: flex-end;
     }
 
     .blind-btn {
@@ -567,6 +579,60 @@
     .blind-btn.active {
       background: rgba(210, 153, 34, 0.2);
       border-color: var(--tone-3);
+    }
+
+    .part-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .part-btn.active {
+      background: rgba(88, 166, 255, 0.2);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .part-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 58dvh;
+      overflow-y: auto;
+    }
+
+    .part-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
+    .part-option.selected {
+      border-color: var(--accent);
+      background: rgba(88, 166, 255, 0.14);
+    }
+
+    .part-option-meta {
+      font-size: 0.74rem;
+      color: var(--muted);
+      white-space: nowrap;
     }
 
     .slot-placeholder {
@@ -712,7 +778,26 @@
     </div>
 
     <div class="bottom-bar">
-      <button class="blind-btn" id="blindBtn" type="button" aria-pressed="false" aria-label="Hide all content" title="Hide / show all content">👁</button>
+      <div class="bottom-bar-center">
+        <button class="blind-btn" id="blindBtn" type="button" aria-pressed="false" aria-label="Hide all content" title="Hide / show all content">👁</button>
+      </div>
+      <div class="bottom-bar-right">
+        <button class="part-btn" id="partBtn" type="button" aria-pressed="false" aria-label="Practice a specific part" title="Choose a part to practice">Part</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Part Picker Modal -->
+  <div class="modal-backdrop" id="partModal">
+    <div class="modal">
+      <h2>Practice a Specific Part</h2>
+      <div class="part-list" id="partList"></div>
+      <div class="modal-actions">
+        <button class="btn" id="resetPartBtn">Full Sentence</button>
+        <div class="modal-actions-right">
+          <button class="btn" id="cancelPartBtn">Close</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -806,6 +891,7 @@
     let activeWordId = null;
     let wrongFlashTimer = null;
     let contentHidden = false;
+    let activePart = null; // null | { index, label, startToken, endToken, wordIds }
 
     let showWordGloss = localStorage.getItem(STORAGE_KEY_GLOSS) === "1";
     let softRetry = localStorage.getItem(STORAGE_KEY_SOFT_RETRY) !== "0";
@@ -824,6 +910,7 @@
     const elRecallInput = document.getElementById("recallInput");
     const elTriesStatus = document.getElementById("triesStatus");
     const elBlindBtn = document.getElementById("blindBtn");
+    const elPartBtn = document.getElementById("partBtn");
     const elMain = document.getElementById("appMain");
 
     function syncVisualHeight() {
@@ -848,6 +935,82 @@
       elBlindBtn.classList.toggle("active", contentHidden);
       elBlindBtn.setAttribute("aria-pressed", String(contentHidden));
       elBlindBtn.setAttribute("aria-label", contentHidden ? "Show all content" : "Hide all content");
+    }
+
+    function syncPartButton() {
+      const active = Boolean(activePart);
+      elPartBtn.textContent = active ? `Part · #${activePart.index + 1}` : "Part";
+      elPartBtn.classList.toggle("active", active);
+      elPartBtn.setAttribute("aria-pressed", String(active));
+      elPartBtn.setAttribute("aria-label", active ? "Exit part practice" : "Choose a part to practice");
+    }
+
+    function getSentenceParts(sentence) {
+      const tokens = sentence.tokens || [];
+      const parts = [];
+      let start = 0;
+
+      tokens.forEach((tok, i) => {
+        const isBreak = Boolean(tok.isBreak) || (!isChineseChar(tok.char) && isClausePunctuation(tok.char));
+        if (isBreak) {
+          const slice = tokens.slice(start, i);
+          const chars = slice.filter(t => t.char).map(t => t.char).join("");
+          const recallableCount = slice.filter(isRecallableToken).length;
+          if (recallableCount > 0) {
+            const wordIds = new Set(slice.filter(t => t.wordId != null).map(t => String(t.wordId)));
+            parts.push({
+              index: parts.length,
+              label: chars + (tok.char || ""),
+              startToken: start,
+              endToken: i,
+              recallableCount,
+              wordIds
+            });
+          }
+          start = i + 1;
+        }
+      });
+
+      if (start < tokens.length) {
+        const slice = tokens.slice(start);
+        const chars = slice.filter(t => t.char).map(t => t.char).join("");
+        const recallableCount = slice.filter(isRecallableToken).length;
+        if (recallableCount > 0) {
+          const wordIds = new Set(slice.filter(t => t.wordId != null).map(t => String(t.wordId)));
+          parts.push({
+            index: parts.length,
+            label: chars,
+            startToken: start,
+            endToken: tokens.length,
+            recallableCount,
+            wordIds
+          });
+        }
+      }
+
+      return parts;
+    }
+
+    function exitPartPractice() {
+      if (!activePart) return;
+      activePart = null;
+      syncPartButton();
+      mode = "preview";
+      progress = 0;
+      attemptsLeft = MAX_ATTEMPTS;
+      mistakeIndex = -1;
+      revealedMisses.clear();
+      activeWordId = null;
+      elMain.scrollTop = 0;
+      elRecallInput.blur();
+      render();
+    }
+
+    function selectPart(part) {
+      activePart = part;
+      syncPartButton();
+      partModal.classList.remove("open");
+      startRecall();
     }
 
     function renderBlindMask() {
@@ -1011,6 +1174,8 @@
       if (idx < 0 || idx >= sentences.length) return;
       currentIndex = idx;
       saveIndex(currentIndex);
+      activePart = null;
+      syncPartButton();
       mode = "preview";
       progress = 0;
       attemptsLeft = MAX_ATTEMPTS;
@@ -1041,8 +1206,14 @@
       if (Number.isInteger(target)) goToSentence(target);
     });
 
+    function getScopedTokens(sentence) {
+      const tokens = sentence.tokens || [];
+      if (!activePart) return tokens;
+      return tokens.slice(activePart.startToken, activePart.endToken);
+    }
+
     function getActiveTokens(sentence) {
-      return (sentence.tokens || []).filter(isRecallableToken);
+      return getScopedTokens(sentence).filter(isRecallableToken);
     }
 
     function getCompletedWordIds(sentence, completedCount) {
@@ -1078,6 +1249,7 @@
       parts.forEach(part => {
         if (part.wordId === null || part.wordId === undefined) return;
         const key = String(part.wordId);
+        if (activePart && !activePart.wordIds.has(key)) return;
         if (!completedSet.has(key)) return;
         const cleanText = (part.text || "").trim();
         if (!cleanText || /^[,.;:!?]+$/.test(cleanText)) return;
@@ -1192,7 +1364,7 @@
     }
 
     function renderFullSentence(sentence, showMistake = false) {
-      const groups = groupTokensForDisplay(sentence.tokens || []);
+      const groups = groupTokensForDisplay(getScopedTokens(sentence));
       let activeCounter = 0;
 
       const flow = document.createElement("div");
@@ -1266,7 +1438,10 @@
       eng.className = "english-flow";
 
       if (Array.isArray(sentence.englishParts) && sentence.englishParts.length > 0) {
-        sentence.englishParts.forEach(part => {
+        const filteredParts = activePart
+          ? sentence.englishParts.filter(p => p.wordId != null && activePart.wordIds.has(String(p.wordId)))
+          : sentence.englishParts;
+        filteredParts.forEach(part => {
           const ep = document.createElement("span");
           ep.className = "eng-part";
           const txt = document.createElement("span");
@@ -1286,13 +1461,13 @@
           }
           eng.appendChild(ep);
         });
-      } else {
+      } else if (!activePart) {
         eng.textContent = sentence.english || "";
       }
 
       const wrap = document.createElement("div");
       wrap.appendChild(flow);
-      wrap.appendChild(eng);
+      if (eng.childNodes.length > 0 || eng.textContent) wrap.appendChild(eng);
       return wrap;
     }
 
@@ -1309,7 +1484,7 @@
 
       const flow = document.createElement("div");
       flow.className = "sentence-flow";
-      const groups = groupTokensForDisplay(sentence.tokens || []);
+      const groups = groupTokensForDisplay(getScopedTokens(sentence));
       let activeCounter = 0;
 
       groups.forEach(group => {
@@ -1372,6 +1547,7 @@
     }
 
     function markCompleted() {
+      if (activePart) return;
       completedIndices.add(currentIndex);
       saveCompletedIndices();
       rebuildJumpSelect();
@@ -1385,9 +1561,10 @@
       elNextBtn.disabled = sentences.length <= 1 || currentIndex >= sentences.length - 1;
       elJumpSelect.value = String(currentIndex);
       elModeBadge.className = `badge ${mode}`;
+      const partTag = activePart ? ` · Part ${activePart.index + 1}` : "";
 
       if (mode === "recall") {
-        elModeBadge.textContent = softRetry ? "Recall · Soft" : "Recall · Strict";
+        elModeBadge.textContent = (softRetry ? "Recall · Soft" : "Recall · Strict") + partTag;
         elPeekBtn.style.display = "inline-block";
         elRecallWrap.classList.add("visible");
         if (contentHidden) {
@@ -1404,7 +1581,7 @@
       elPeekBtn.style.display = "none";
 
       if (contentHidden) {
-        elModeBadge.textContent = "Hidden";
+        elModeBadge.textContent = "Hidden" + partTag;
         renderBlindMask();
         return;
       }
@@ -1414,14 +1591,14 @@
       elContent.innerHTML = "";
 
       if (mode === "preview") {
-        elModeBadge.textContent = completedIndices.has(currentIndex) ? "Preview · Done" : "Preview";
+        elModeBadge.textContent = (completedIndices.has(currentIndex) ? "Preview · Done" : "Preview") + partTag;
         elContent.appendChild(renderFullSentence(sentence, false));
 
         const actions = document.createElement("div");
         actions.className = "actions";
         const startBtn = document.createElement("button");
         startBtn.className = "btn btn-primary";
-        startBtn.textContent = "Start Recall";
+        startBtn.textContent = activePart ? `Start Part ${activePart.index + 1}` : "Start Recall";
         startBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           startRecall();
@@ -1432,7 +1609,7 @@
       }
 
       if (mode === "mistake") {
-        elModeBadge.textContent = "Mistake — Tap anywhere to retry";
+        elModeBadge.textContent = "Mistake — Tap anywhere to retry" + partTag;
         elContent.appendChild(renderFullSentence(sentence, true));
 
         const hint = document.createElement("div");
@@ -1444,16 +1621,18 @@
       }
 
       if (mode === "complete") {
-        elModeBadge.textContent = revealedMisses.size > 0 ? "Complete (with hints)" : "Complete";
+        elModeBadge.textContent = (revealedMisses.size > 0 ? "Complete (with hints)" : "Complete") + partTag;
         elContent.appendChild(renderFullSentence(sentence, false));
 
         const hint = document.createElement("div");
         hint.className = "hint";
         hint.style.marginTop = "14px";
-        hint.textContent = "Tap anywhere to reset this sentence cleanly.";
+        hint.textContent = activePart
+          ? "Tap anywhere to retry this part, or press Part to exit."
+          : "Tap anywhere to reset this sentence cleanly.";
         elContent.appendChild(hint);
 
-        if (currentIndex < sentences.length - 1) {
+        if (!activePart && currentIndex < sentences.length - 1) {
           const actions = document.createElement("div");
           actions.className = "actions";
           const nextBtn = document.createElement("button");
@@ -1589,6 +1768,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (document.getElementById("importModal").classList.contains("open")) return;
+      if (document.getElementById("partModal").classList.contains("open")) return;
       if (contentHidden) return;
       if (mode === "preview" && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
@@ -1605,6 +1785,60 @@
       mode = "preview";
       elRecallInput.blur();
       render();
+    });
+
+    // Part Picker Modal logic
+    const partModal = document.getElementById("partModal");
+    const partList = document.getElementById("partList");
+
+    function openPartModal() {
+      const parts = getSentenceParts(sentences[currentIndex]);
+      partList.innerHTML = "";
+
+      if (parts.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "hint";
+        empty.textContent = "No recallable parts found in this sentence.";
+        partList.appendChild(empty);
+      } else {
+        parts.forEach(part => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "part-option" + (activePart && activePart.index === part.index ? " selected" : "");
+
+          const labelSpan = document.createElement("span");
+          labelSpan.textContent = `${part.index + 1}. ${part.label}`;
+
+          const metaSpan = document.createElement("span");
+          metaSpan.className = "part-option-meta";
+          metaSpan.textContent = `${part.recallableCount} chars`;
+
+          btn.appendChild(labelSpan);
+          btn.appendChild(metaSpan);
+          btn.addEventListener("click", () => selectPart(part));
+          partList.appendChild(btn);
+        });
+      }
+
+      partModal.classList.add("open");
+    }
+
+    elPartBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (activePart) {
+        exitPartPractice();
+      } else {
+        openPartModal();
+      }
+    });
+
+    document.getElementById("resetPartBtn").addEventListener("click", () => {
+      partModal.classList.remove("open");
+      exitPartPractice();
+    });
+
+    document.getElementById("cancelPartBtn").addEventListener("click", () => {
+      partModal.classList.remove("open");
     });
 
     // Import Modal logic
@@ -1651,6 +1885,7 @@
 
     rebuildJumpSelect();
     syncBlindButton();
+    syncPartButton();
     render();
   </script>
 </body>
